@@ -52,12 +52,12 @@ export class PatternsService {
     `, [id])
     if (!pattern) throw new NotFoundException('도안을 찾을 수 없습니다.')
     const stepAnalysis = pattern.steps.map(analyzeStepStitchCounts)
-    const stepStitchCounts = stepAnalysis.map(({ count }, index) => pattern.stepStitchCounts[index] ?? count)
+    const stepStitchCounts = stepAnalysis.map(({ count }, index) => count ?? pattern.stepStitchCounts[index])
     return {
       ...pattern,
       stepStitchCounts,
       stepStitchMentions: stepAnalysis.map(({ mentions }) => mentions),
-      baseStitchCount: pattern.baseStitchCount ?? stepStitchCounts.find((count) => count !== null) ?? null,
+      baseStitchCount: stepStitchCounts.find((count) => count !== null) ?? pattern.baseStitchCount,
     }
   }
 

@@ -159,16 +159,12 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
   )
 }
 
-function scaleStitches(count: number, scale: number) {
-  return Math.max(1, Math.round(count * scale)).toLocaleString('ko-KR')
-}
-
-function StepDescription({ description, mentions, scale }: {
+function StepDescription({ description, mentions, adjustStitches }: {
   description: string
   mentions?: StitchCountMention[]
-  scale: number | null
+  adjustStitches: ((count: number) => number) | null
 }) {
-  if (scale == null || !mentions?.length) return description
+  if (!adjustStitches || !mentions?.length) return description
   return (
     <>
       {mentions.map(({ start, end, count }, index) => (
@@ -177,7 +173,7 @@ function StepDescription({ description, mentions, scale }: {
           <span className="inline-flex items-baseline gap-1 rounded-md bg-accent-soft px-1 text-accent-dark">
             <span className="sr-only">원본 </span>{description.slice(start, end)}
             <span aria-hidden="true">→</span>
-            <span className="sr-only">변경 </span><strong>{scaleStitches(count, scale)}</strong>
+            <span className="sr-only">변경 </span><strong>{adjustStitches(count).toLocaleString('ko-KR')}</strong>
           </span>
         </Fragment>
       ))}
@@ -186,7 +182,7 @@ function StepDescription({ description, mentions, scale }: {
   )
 }
 
-function PatternSteps({ pattern, scale }: { pattern: Pattern; scale: number | null }) {
+function PatternSteps({ pattern, adjustStitches }: { pattern: Pattern; adjustStitches: ((count: number) => number) | null }) {
   return (
     <ol className="mt-4 list-none divide-y divide-line">
       {pattern.steps.map((description, index) => {
@@ -200,12 +196,12 @@ function PatternSteps({ pattern, scale }: { pattern: Pattern; scale: number | nu
                 <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
                 {count != null && (
                   <span className="text-xs font-bold text-accent">
-                    {count.toLocaleString('ko-KR')}{scale != null && ' → ' + scaleStitches(count, scale)}코
+                    {count.toLocaleString('ko-KR')}{adjustStitches && ' → ' + adjustStitches(count).toLocaleString('ko-KR')}코
                   </span>
                 )}
               </div>
               <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-                <StepDescription description={description} mentions={mentions} scale={scale} />
+                <StepDescription description={description} mentions={mentions} adjustStitches={adjustStitches} />
               </p>
             </div>
           </li>
@@ -287,7 +283,7 @@ export function PatternDetail() {
               </div>
             )}
             <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern}
-              renderSteps={(scale) => <PatternSteps pattern={pattern} scale={scale} />} />
+              renderSteps={(adjustStitches) => <PatternSteps pattern={pattern} adjustStitches={adjustStitches} />} />
           </section>
         </article>
       )}

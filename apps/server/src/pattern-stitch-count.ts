@@ -13,22 +13,29 @@ export function analyzeStepStitchCounts(description: string) {
   // Read explicit totals on each line without summing stitch instructions or repetitions.
   for (const { 0: original, index = 0 } of description.matchAll(/[^\r\n]+/gu)) {
     const line = original.normalize('NFKC')
-    const matched = [...line.matchAll(statedTotal)].at(-1) ?? line.match(endingTotal) ??
-      [...line.matchAll(describedCount)].at(-1) ?? line.match(ringCount) ?? line.match(countOnly)
-    const range = matched?.indices?.slice(1).find(Boolean)
-    if (!range) continue
-    const [start, end] = range
-    const digits = line.slice(start, end)
-    const amount = Number(digits.replaceAll(',', ''))
-    if (amount > 10000) continue
-    count = amount
-    // Only annotate an unambiguous range in the original string after Unicode normalization.
-    if (original.slice(0, start).normalize('NFKC') === line.slice(0, start) &&
-        original.slice(start, end).normalize('NFKC') === digits) {
-      mentions.push({ start: index + start, end: index + end, count })
+    const matches = [
+      ...line.matchAll(statedTotal), ...line.matchAll(describedCount),
+      line.match(endingTotal), line.match(ringCount), line.match(countOnly),
+    ]
+    const seen = new Set<number>()
+    for (const match of matches) {
+      const range = match?.indices?.slice(1).find(Boolean)
+      if (!range) continue
+      const [start, end] = range
+      if (seen.has(start)) continue
+      seen.add(start)
+      const digits = line.slice(start, end)
+      const amount = Number(digits.replaceAll(',', ''))
+      if (amount > 10000) continue
+      count = Math.max(count ?? 0, amount)
+      // Only annotate an unambiguous range in the original string after Unicode normalization.
+      if (original.slice(0, start).normalize('NFKC') === line.slice(0, start) &&
+          original.slice(start, end).normalize('NFKC') === digits) {
+        mentions.push({ start: index + start, end: index + end, count: amount })
+      }
     }
   }
-  return { count, mentions }
+  return { count, mentions: mentions.sort((left, right) => left.start - right.start) }
 }
 
 export function extractStepStitchCount(description: string): number | null {
