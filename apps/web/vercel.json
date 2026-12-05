@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/patterns/:path*",
+      "destination": "https://heather-knitting-rjup.vercel.app/api/patterns/:path*"
+    },
+    {
+      "source": "/patterns/:path+",
+      "destination": "/index.html"
+    }
+  ]
+}

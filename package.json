@@ -18,6 +18,9 @@
   "overrides": {
     "@nestjs/cli": {
       "minimatch": "11.0.10"
+    },
+    "@vercel/cli-config": {
+      "zod": "4.6.6"
     }
   }
 }

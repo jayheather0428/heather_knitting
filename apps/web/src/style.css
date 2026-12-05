@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-serif: Georgia, serif;
+  --color-ink: #25372f;
+  --color-muted: #5e6d62;
+  --color-leaf: #315a48;
+  --color-leaf-dark: #254735;
+  --color-line: #dce1d7;
+  --color-paper: #fffefa;
+  --color-linen: #f7f6f0;
+  --color-mist: #eaf0e7;
+  --color-error: #953a30;
+}
+
+@layer base {
+  body { @apply bg-linen font-sans text-ink antialiased; }
+  :focus-visible { @apply outline-2 outline-offset-3 outline-leaf; }
+}
+
+@layer components {
+  .frame { @apply mx-auto w-[calc(100%-2rem)] max-w-[68rem] sm:w-[calc(100%-3rem)]; }
+  .page-heading { @apply mb-8 min-w-0; }
+  .page-heading h1 { @apply text-3xl leading-tight font-bold tracking-tight wrap-anywhere sm:text-5xl; }
+  .page-heading p, .page-heading time { @apply mt-3 block text-muted; }
+  .back-link { @apply mb-6 inline-block font-semibold text-leaf hover:underline; }
+  .button { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2 text-sm font-semibold whitespace-nowrap disabled:opacity-60; }
+  .button--primary { @apply bg-leaf text-white enabled:hover:bg-leaf-dark; }
+  a.button--primary:hover { @apply bg-leaf-dark; }
+  .button--secondary { @apply border-line bg-paper text-leaf hover:bg-mist disabled:hover:bg-paper; }
+  .text-button { @apply rounded px-2 py-1.5 text-sm text-error hover:underline; }
+  .state-panel { @apply rounded-2xl border border-line bg-paper px-5 py-12 text-center sm:py-20; }
+  .state-panel h2 { @apply text-xl font-semibold tracking-tight; }
+  .state-panel p { @apply my-2 text-muted; }
+  .state-panel .button { @apply mt-4; }
+  .form-section, .detail-section { @apply min-w-0 rounded-xl border border-line bg-paper p-5 sm:p-7; }
+  .form-section h2, .detail-section h2 { @apply text-lg font-semibold tracking-tight; }
+  .form-section label { @apply text-sm font-semibold; }
+  .form-section .field-title, .form-section h2 label { @apply text-lg; }
+  .form-section input:not([type=file]), .form-section textarea {
+    @apply mt-2 block w-full rounded-lg border border-[#bfcbbf] bg-white px-3 py-2.5 font-normal text-ink;
+  }
+  .form-section textarea { @apply min-h-20 resize-y; }
+  .form-section input[type=file] {
+    @apply max-w-full text-sm file:mr-2 file:rounded-md file:border file:border-line file:bg-paper file:px-3 file:py-2 file:font-medium file:text-leaf;
+  }
+}

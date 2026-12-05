@@ -1,0 +1,61 @@
+import { BadRequestException } from '@nestjs/common'
+import { fileTypeFromBuffer } from 'file-type'
+
+export const MAX_IMAGES = 8
+export const MAX_IMAGE_BYTES = 4_000_000
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new BadRequestException('도안 정보 형식이 올바르지 않습니다.')
+  }
+  return value as Record<string, unknown>
+}
+
+function text(value: unknown, field: string, max: number): string {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > max) {
+    throw new BadRequestException(field + ' 항목은 1~' + max + '자로 입력해 주세요.')
+  }
+  return value.trim()
+}
+
+export function parsePattern(value: unknown) {
+  let parsed: unknown
+  try {
+    parsed = typeof value === 'string' ? JSON.parse(value) : undefined
+  } catch {
+    throw new BadRequestException('도안 정보 형식이 올바르지 않습니다.')
+  }
+  const { title, steps, materials } = record(parsed)
+  if (!Array.isArray(steps) || steps.length === 0 || steps.length > 30) {
+    throw new BadRequestException('설명은 1~30단계까지 등록할 수 있습니다.')
+  }
+  if (!Array.isArray(materials) || materials.length > 30) {
+    throw new BadRequestException('준비물은 30개까지 등록할 수 있습니다.')
+  }
+  return {
+    title: text(title, '제목', 120),
+    steps: steps.map((step) => text(step, '단계 설명', 2000)),
+    materials: materials.map((material) => {
+      const { name, details } = record(material)
+      return {
+        name: text(name, '준비물 이름', 120),
+        details: details == null || details === '' ? null : text(details, '준비물 상세', 200),
+      }
+    }),
+  }
+}
+
+export async function validateImages(files: Express.Multer.File[]) {
+  const bytes = files.reduce((size, file) => size + file.size, 0)
+  if (files.length > MAX_IMAGES || bytes > MAX_IMAGE_BYTES) {
+    throw new BadRequestException('이미지는 8장, 전체 4 MB까지 등록할 수 있습니다.')
+  }
+  return Promise.all(files.map(async ({ buffer }) => {
+    const kind = await fileTypeFromBuffer(buffer).catch(() => undefined)
+    if (!kind || !IMAGE_TYPES.has(kind.mime)) {
+      throw new BadRequestException('JPG, PNG, WebP 이미지 파일만 등록할 수 있습니다.')
+    }
+    return { buffer, extension: kind.ext, contentType: kind.mime }
+  }))
+}
