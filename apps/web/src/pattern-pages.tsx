@@ -190,7 +190,7 @@ function PatternSteps({ pattern, preview }: { pattern: Pattern; preview: Pattern
     <>
       {preview && (
         <p className="mt-4 rounded-2xl bg-field p-3.5 text-sm leading-relaxed text-muted sm:p-4" role="status">
-          단계 제목과 설명의 숫자를 원본 → 변경 순서로 표시했어요. 변경값은 비례 계산한 참고값이에요.
+          단계 제목과 설명을 비례 조정했어요. 단수는 그대로 두고, 나머지 숫자는 원본 → 변경으로 표시했어요.
         </p>
       )}
       <ol className="mt-4 list-none divide-y divide-line">
