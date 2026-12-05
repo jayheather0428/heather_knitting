@@ -21,8 +21,8 @@ function PhotoPreview({ photo, remove }: { photo: Photo; remove: () => void }) {
     return () => URL.revokeObjectURL(src)
   }, [photo.file])
   return (
-    <li className="flex items-center gap-3 rounded-xl bg-field p-2 text-sm [&_img]:size-11 [&_img]:rounded-lg [&_img]:object-cover [&>span]:flex-1 [&>span]:truncate">
-      {url && <img src={url} alt="" />}
+    <li className="flex items-center gap-3 rounded-xl bg-field p-2 text-sm [&>span]:flex-1 [&>span]:truncate">
+      <PatternImage className="size-11 shrink-0 rounded-lg" src={url} alt="" />
       <span title={photo.file.name}>{photo.file.name}</span>
       <button type="button" className="text-button" onClick={remove} aria-label={photo.file.name + ' 제거'}>제거</button>
     </li>

@@ -46,7 +46,7 @@ export function PatternList() {
   return (
     <>
       <header className="library-banner">
-        <img className="library-banner__photo" src={libraryPhoto} alt="" fetchPriority="high" />
+        <PatternImage className="library-banner__photo" src={libraryPhoto} alt="" priority />
         <div className="relative max-w-[13rem] sm:max-w-[25rem]">
           <h1 className="text-[2.45rem] leading-[1.06] font-extrabold tracking-[-.065em] sm:text-[3.6rem]">도안 목록</h1>
           <p className="mt-3 max-w-[10rem] text-sm leading-relaxed text-muted sm:max-w-none sm:text-base">

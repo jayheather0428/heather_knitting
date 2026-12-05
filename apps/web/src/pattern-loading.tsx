@@ -104,28 +104,36 @@ export function PatternEditSkeleton() {
   )
 }
 
-export function PatternImage({ src, alt, className, contain = false }: {
+export function PatternImage({ src, alt, className, contain = false, priority = false }: {
   src: string
   alt: string
   className: string
   contain?: boolean
+  priority?: boolean
 }) {
   const [result, setResult] = useState<{ src: string; loaded: boolean }>()
   const loaded = result?.src === src && result.loaded
   const failed = result?.src === src && !result.loaded
+  const pending = !loaded && !failed
 
   return (
-    <div className={'relative overflow-hidden bg-field ' + className}>
-      {!loaded && <div aria-hidden="true" className={'absolute inset-0 bg-skeleton' + (failed ? '' : ' motion-safe:animate-pulse')} />}
+    <div className={'pattern-image ' + className} aria-busy={pending}>
+      {pending && (
+        <div aria-hidden="true" className="absolute inset-0 grid place-items-center bg-skeleton">
+          <span className="grid size-8 place-items-center rounded-full bg-paper/90 text-accent shadow-sm">
+            <PendingIndicator />
+          </span>
+        </div>
+      )}
       {failed ? (
         alt && <div className="absolute inset-0 grid place-items-center px-3 text-center text-sm text-muted" role="img" aria-label={alt + '을 불러올 수 없습니다.'}>
           이미지를 불러올 수 없습니다.
         </div>
-      ) : (
-        <img key={src} src={src} alt={alt} loading="lazy"
+      ) : src ? (
+        <img key={src} src={src} alt={alt} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined}
           className={'absolute inset-0 size-full ' + (contain ? 'object-contain' : 'object-cover') + (loaded ? '' : ' opacity-0')}
           onLoad={() => setResult({ src, loaded: true })} onError={() => setResult({ src, loaded: false })} />
-      )}
+      ) : null}
     </div>
   )
 }
