@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern, PatternSummary } from './patterns-api'
 import { formatDate, imageUrl, request } from './patterns-api'
 
@@ -35,39 +36,58 @@ function LoadMessage({ error, retry }: { error?: string; retry: () => void }) {
 
 export function PatternList() {
   const { state, retry } = usePatterns<PatternSummary[]>('')
+  const patterns = state && 'value' in state ? state.value : null
 
   return (
     <>
-      <header className="page-heading flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
-        <div><h1>도안 목록</h1><p>뜨개 순서와 준비물을 한곳에 모아보세요.</p></div>
-        <Link className="button button--primary" to="/patterns/new">도안 등록 <span aria-hidden="true">+</span></Link>
+      <header className="library-banner">
+        <img className="library-banner__photo" src={libraryPhoto} alt="" fetchPriority="high" />
+        <div className="relative max-w-[13rem] sm:max-w-[25rem]">
+          <h1 className="text-[2.45rem] leading-[1.06] font-extrabold tracking-[-.065em] sm:text-[3.6rem]">도안 목록</h1>
+          <p className="mt-3 max-w-[10rem] text-sm leading-relaxed text-muted sm:max-w-none sm:text-base">
+            뜨개 순서와 준비물을 한곳에 모아보세요.
+          </p>
+          <Link className="button button--primary mt-5 sm:mt-7" to="/patterns/new">
+            <span aria-hidden="true" className="text-lg leading-none">+</span> 도안 등록
+          </Link>
+        </div>
       </header>
-      {!state || 'error' in state ? <LoadMessage error={state?.error} retry={retry} /> :
-        state.value.length === 0 ? (
-          <div className="state-panel border-dashed">
-            <h2>등록된 도안이 없어요</h2>
-            <p>제목과 단계별 설명을 입력해 첫 도안을 등록해 보세요.</p>
-            <Link to="/patterns/new" className="button button--secondary">첫 도안 등록</Link>
-          </div>
-        ) : (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-5">
-            {state.value.map((pattern) => (
-              <li key={pattern.id}>
-                <Link className="block h-full overflow-hidden rounded-xl border border-line bg-paper motion-safe:transition-shadow hover:border-leaf/40 hover:shadow-md" to={'/patterns/' + pattern.id}>
-                  {pattern.coverPosition !== null &&
-                    <img className="aspect-[4/3] w-full bg-mist object-cover" src={imageUrl(pattern.id, pattern.coverPosition)} alt="" loading="lazy" />}
-                  <div className="p-5 [&_h2]:mb-3 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:wrap-anywhere">
-                    <h2>{pattern.title}</h2>
-                    <div className="flex justify-between gap-2 text-xs text-muted">
-                      <time dateTime={pattern.createdAt}>{formatDate(pattern.createdAt)}</time>
-                      <span>{pattern.stepCount}단계</span>
+
+      <section aria-labelledby="all-patterns" className="mt-8 sm:mt-11">
+        <div className="mb-4 flex items-baseline gap-2.5 sm:mb-5">
+          <h2 id="all-patterns" className="text-xl font-extrabold tracking-[-.045em] sm:text-2xl">전체 도안</h2>
+          {patterns && <span className="text-sm font-bold tabular-nums text-accent">{patterns.length}개</span>}
+        </div>
+        {!patterns ? <LoadMessage error={state && 'error' in state ? state.error : undefined} retry={retry} /> :
+          patterns.length === 0 ? (
+            <div className="state-panel">
+              <span className="empty-icon" aria-hidden="true" />
+              <h3>등록된 도안이 없어요</h3>
+              <p>첫 도안을 등록하면 여기에 표시돼요.</p>
+            </div>
+          ) : (
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4 sm:gap-5">
+              {patterns.map((pattern) => (
+                <li key={pattern.id}>
+                  <Link className="group flex h-full flex-col overflow-hidden rounded-[1.4rem] border border-line bg-paper motion-safe:transition-shadow hover:border-accent/35 hover:shadow-[0_10px_28px_#333b6510]" to={'/patterns/' + pattern.id}>
+                    {pattern.coverPosition !== null ? (
+                      <img className="aspect-3/2 w-full bg-field object-cover" src={imageUrl(pattern.id, pattern.coverPosition)} alt="" loading="lazy" />
+                    ) : (
+                      <div className="card-cover-empty" aria-hidden="true"><span className="empty-icon" /></div>
+                    )}
+                    <div className="flex flex-1 flex-col p-5">
+                      <h3 className="mb-3 text-lg font-extrabold tracking-tight wrap-anywhere group-hover:text-accent-dark">{pattern.title}</h3>
+                      <div className="mt-auto flex items-center justify-between gap-2 text-xs text-muted">
+                        <time dateTime={pattern.createdAt}>{formatDate(pattern.createdAt)}</time>
+                        <span className="shrink-0 rounded-full bg-accent-soft px-2.5 py-1 font-bold text-accent-dark">{pattern.stepCount}단계</span>
+                      </div>
                     </div>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+      </section>
     </>
   )
 }
@@ -78,36 +98,43 @@ export function PatternDetail() {
   const pattern = state && 'value' in state ? state.value : null
 
   return (
-    <>
+    <div className="mx-auto max-w-[61rem]">
       <Link className="back-link" to="/">← 도안 목록</Link>
       {!pattern ? <LoadMessage error={state && 'error' in state ? state.error : undefined} retry={retry} /> : (
-        <article className="max-w-[58rem]">
+        <article>
           <header className="page-heading">
             <h1>{pattern.title}</h1>
             <time dateTime={pattern.createdAt}>{formatDate(pattern.createdAt)}</time>
           </header>
           {pattern.images.length > 0 && (
-            <section className="detail-section" aria-labelledby="pattern-images">
+            <section className="detail-section mb-4 sm:mb-5" aria-labelledby="pattern-images">
               <h2 id="pattern-images">도안 이미지</h2>
-              <ul className="mt-4 grid gap-4 sm:grid-cols-2 [&_a]:block [&_a]:overflow-hidden [&_a]:rounded-lg [&_img]:aspect-[4/3] [&_img]:w-full [&_img]:bg-mist [&_img]:object-contain">
+              <ul className={pattern.images.length > 1 ? 'mt-4 grid gap-3 sm:grid-cols-2' : 'mt-4 grid gap-3'}>
                 {pattern.images.map((position, index) => (
-                  <li key={position}>
-                    <a href={imageUrl(pattern.id, position)} target="_blank" rel="noreferrer" aria-label={'도안 이미지 ' + (index + 1) + ' 원본 열기'}>
-                      <img src={imageUrl(pattern.id, position)} alt={pattern.title + ' 도안 이미지 ' + (index + 1)} loading="lazy" />
+                  <li key={position} className="min-w-0">
+                    <a className="group relative block overflow-hidden rounded-2xl bg-field" href={imageUrl(pattern.id, position)} target="_blank" rel="noreferrer" aria-label={'도안 이미지 ' + (index + 1) + ' 원본 열기'}>
+                      <img className="aspect-4/3 w-full object-contain" src={imageUrl(pattern.id, position)} alt={pattern.title + ' 도안 이미지 ' + (index + 1)} loading="lazy" />
+                      <span aria-hidden="true" className="absolute right-3 bottom-3 rounded-lg bg-paper/95 px-2 py-1 font-semibold text-accent shadow-sm group-hover:bg-accent group-hover:text-white">↗</span>
                     </a>
                   </li>
                 ))}
               </ul>
             </section>
           )}
-          <div className="mt-4 grid items-start gap-4 sm:grid-cols-[2fr_1fr]">
+          <div className="grid items-start gap-4 sm:gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <section className="detail-section">
-              <h2>단계별 설명</h2>
-              <ol className="mt-4 list-decimal divide-y divide-line pl-6 [&_li]:py-3 [&_li]:pl-1 [&_li]:leading-relaxed [&_li]:whitespace-pre-wrap [&_li]:wrap-anywhere [&_li]:marker:font-semibold [&_li]:marker:text-leaf">
+              <div className="flex items-baseline gap-2.5">
+                <h2>단계별 설명</h2>
+                <span className="text-xs font-bold text-accent">{pattern.steps.length}단계</span>
+              </div>
+              <ol className="mt-4 list-none divide-y divide-line">
                 {pattern.steps.map((description, index) => (
-                  <li key={index}>
-                    <h3 className="font-semibold">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
-                    <p className="mt-1 text-muted">{description}</p>
+                  <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
+                    <span className="step-number" aria-hidden="true">{index + 1}</span>
+                    <div className="min-w-0 pt-0.5">
+                      <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
+                      <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">{description}</p>
+                    </div>
                   </li>
                 ))}
               </ol>
@@ -115,16 +142,19 @@ export function PatternDetail() {
             <section className="detail-section">
               <h2>준비물</h2>
               {pattern.materials.length ? (
-                <ul className="mt-4 divide-y divide-line [&_li]:grid [&_li]:gap-1 [&_li]:py-3 [&_li]:wrap-anywhere [&_span]:text-sm [&_span]:text-muted">
+                <ul className="mt-4 divide-y divide-line">
                   {pattern.materials.map(({ name, details }, index) => (
-                    <li key={index}><strong>{name}</strong>{details && <span>{details}</span>}</li>
+                    <li key={index} className="grid gap-1 py-3 wrap-anywhere first:pt-1 last:pb-0">
+                      <strong className="text-sm font-bold">{name}</strong>
+                      {details && <span className="text-sm text-muted">{details}</span>}
+                    </li>
                   ))}
                 </ul>
-              ) : <p className="text-sm text-muted">등록된 준비물이 없습니다.</p>}
+              ) : <p className="mt-3 text-sm text-muted">등록된 준비물이 없습니다.</p>}
             </section>
           </div>
         </article>
       )}
-    </>
+    </div>
   )
 }

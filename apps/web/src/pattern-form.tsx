@@ -18,7 +18,7 @@ function PhotoPreview({ photo, remove }: { photo: Photo; remove: () => void }) {
     return () => URL.revokeObjectURL(src)
   }, [photo.file])
   return (
-    <li className="flex items-center gap-3 text-sm [&_img]:size-11 [&_img]:rounded-md [&_img]:object-cover [&>span]:flex-1 [&>span]:truncate">
+    <li className="flex items-center gap-3 rounded-xl bg-field p-2 text-sm [&_img]:size-11 [&_img]:rounded-lg [&_img]:object-cover [&>span]:flex-1 [&>span]:truncate">
       {url && <img src={url} alt="" />}
       <span title={photo.file.name}>{photo.file.name}</span>
       <button type="button" className="text-button" onClick={remove} aria-label={photo.file.name + ' 제거'}>제거</button>
@@ -88,15 +88,21 @@ export function PatternForm() {
   }
 
   return (
-    <>
+    <div className="mx-auto max-w-3xl">
       <Link className="back-link" to="/">← 도안 목록</Link>
-      <header className="page-heading"><h1>도안 등록</h1></header>
-      <form className="grid max-w-[58rem] gap-4" onSubmit={save}>
-        <fieldset disabled={pending} className="grid min-w-0 gap-4">
+      <header className="page-heading">
+        <h1>도안 등록</h1>
+        <p>제목과 뜨개 순서를 적어 새 도안을 만들어 보세요.</p>
+      </header>
+
+      <form onSubmit={save} aria-busy={pending}>
+        <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:gap-5">
           <section className="form-section">
             <label className="field-title" htmlFor={formId + '-title'}>도안 제목</label>
-            <input id={formId + '-title'} value={title} required maxLength={120} onChange={(event) => setTitle(event.target.value)} />
+            <input id={formId + '-title'} placeholder="예: 데일리 머플러" value={title} required maxLength={120}
+              onChange={(event) => setTitle(event.target.value)} />
           </section>
+
           <section className="form-section">
             <div className="flex items-center justify-between gap-3">
               <h2>단계별 설명</h2>
@@ -104,54 +110,68 @@ export function PatternForm() {
                 onClick={() => setSteps([...steps, { key: sequence.current++, title: '', description: '' }])}>+ 단계 추가</button>
             </div>
             {steps.map((step, index) => (
-              <div className="mt-4" key={step.key}>
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-leaf">{index + 1}단계</p>
+              <div className="mt-4 rounded-2xl border border-line p-3.5 sm:p-4.5" key={step.key}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="rounded-lg bg-accent-soft px-2.5 py-1.5 text-sm font-extrabold text-accent-dark">
+                    {index + 1}단계
+                  </p>
                   {steps.length > 1 && <button type="button" className="text-button" aria-label={(index + 1) + '단계 제거'}
                     onClick={() => setSteps(steps.filter(({ key }) => key !== step.key))}>제거</button>}
                 </div>
-                <label className="mt-3 block">
+                <label className="mt-4 block">
                   제목
-                  <input required maxLength={120} value={step.title}
+                  <input placeholder="예: 코 잡기" required maxLength={120} value={step.title}
                     aria-label={(index + 1) + '단계 제목'} onChange={(event) => updateStep(step.key, 'title', event.target.value)} />
                 </label>
                 <label className="mt-3 block">
                   설명
-                  <textarea rows={3} maxLength={2000} required value={step.description}
+                  <textarea placeholder="이 단계에서 해야 할 작업을 적어 주세요." rows={3} maxLength={2000} required value={step.description}
                     aria-label={(index + 1) + '단계 설명'} onChange={(event) => updateStep(step.key, 'description', event.target.value)} />
                 </label>
               </div>
             ))}
           </section>
+
           <section className="form-section">
             <div className="flex items-center justify-between gap-3">
-              <h2>준비물</h2>
+              <div className="flex items-baseline gap-2">
+                <h2>준비물</h2>
+                <span className="text-xs font-medium text-muted">선택</span>
+              </div>
               <button type="button" className="button button--secondary" disabled={materials.length >= 30}
                 onClick={() => setMaterials([...materials, { key: sequence.current++, name: '', details: '' }])}>+ 준비물 추가</button>
             </div>
             {materials.map((material, index) => (
-              <div className="mt-4 grid grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_auto] [&>label]:min-w-0 [&>button]:col-start-2 [&>button]:justify-self-end sm:[&>button]:col-start-auto" key={material.key}>
-                <label>준비물 {index + 1}
+              <div className="mt-4 grid grid-cols-2 items-end gap-3 rounded-2xl border border-line p-3.5 sm:grid-cols-[1fr_1fr_auto] sm:p-4.5" key={material.key}>
+                <label className="min-w-0">준비물 {index + 1}
                   <input placeholder="예: 면사" maxLength={120} required value={material.name}
                     onChange={(event) => setMaterials(materials.map((item) => item.key === material.key ? { ...item, name: event.target.value } : item))} />
                 </label>
-                <label>수량·규격
+                <label className="min-w-0">수량·규격
                   <input placeholder="예: 50g 2볼" maxLength={200} value={material.details}
                     onChange={(event) => setMaterials(materials.map((item) => item.key === material.key ? { ...item, details: event.target.value } : item))} />
                 </label>
-                <button type="button" className="text-button" aria-label={'준비물 ' + (index + 1) + ' 제거'}
+                <button type="button" className="text-button col-start-2 justify-self-end sm:col-start-auto" aria-label={'준비물 ' + (index + 1) + ' 제거'}
                   onClick={() => setMaterials(materials.filter(({ key }) => key !== material.key))}>제거</button>
               </div>
             ))}
           </section>
+
           <section className="form-section">
             <div className="flex items-center justify-between gap-3">
-              <h2><label htmlFor={formId + '-images'}>도안 이미지</label></h2>
-              <span className="text-sm text-muted">{photos.length} / 8</span>
+              <div className="flex items-baseline gap-2">
+                <h2>도안 이미지</h2>
+                <span className="text-xs font-medium text-muted">선택</span>
+              </div>
+              <span className="rounded-full bg-field px-2.5 py-1 text-xs font-bold tabular-nums text-muted">{photos.length} / 8</span>
             </div>
-            <div className="mt-4 rounded-lg border border-dashed border-[#aabbaa] bg-mist/35 p-4 [&>p]:mt-2">
-              <input type="file" id={formId + '-images'} multiple accept="image/jpeg,image/png,image/webp" onChange={addPhotos} aria-describedby={formId + '-hint'} />
-              <p id={formId + '-hint'} className="text-sm text-muted">JPG, PNG, WebP · 최대 8장, 전체 4 MB</p>
+            <div className="mt-4 rounded-2xl border border-dashed border-[#cbd0ee] bg-field px-3 py-5 text-center sm:py-6">
+              <input type="file" id={formId + '-images'} className="peer sr-only" multiple accept="image/jpeg,image/png,image/webp"
+                onChange={addPhotos} aria-label="도안 이미지" aria-describedby={formId + '-hint'} />
+              <label htmlFor={formId + '-images'} className="button button--secondary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-accent">
+                이미지 선택
+              </label>
+              <p id={formId + '-hint'} className="mt-2.5 text-xs leading-relaxed text-muted">JPG, PNG, WebP · 최대 8장, 전체 4 MB</p>
             </div>
             {uploadError && <p className="mt-3 text-sm text-error" role="alert">{uploadError}</p>}
             {photos.length > 0 && <ul className="mt-3 grid gap-2">
@@ -160,12 +180,17 @@ export function PatternForm() {
             </ul>}
           </section>
         </fieldset>
-        {error && <p className="mt-3 text-sm text-error" role="alert">{error}</p>}
-        <div className="flex justify-end gap-3">
-          <Link to="/" className="button button--secondary">취소</Link>
-          <button className="button button--primary" disabled={pending}>{pending ? '저장 중…' : '도안 저장'}</button>
+
+        <div className="sticky bottom-2 z-10 mt-4 rounded-[1.2rem] border border-line bg-paper p-2.5 shadow-[0_8px_24px_#333b651c] sm:static sm:mt-6 sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+          {error && <p className="px-2 py-2 text-sm text-error sm:px-0" role="alert">{error}</p>}
+          <div className="flex justify-end gap-2.5">
+            <Link to="/" className="button button--quiet">취소</Link>
+            <button className="button button--primary flex-1 sm:flex-none sm:px-8" disabled={pending}>
+              {pending ? '저장 중…' : '도안 저장'}
+            </button>
+          </div>
         </div>
       </form>
-    </>
+    </div>
   )
 }

@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Route, Routes } from 'react-router'
+import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router'
 import { PatternForm } from './pattern-form'
 import { PatternDetail, PatternList } from './pattern-pages'
 import './style.css'
@@ -8,18 +8,28 @@ import './style.css'
 function App() {
   return (
     <BrowserRouter>
-      <header className="border-b border-line bg-paper">
-        <div className="frame flex min-h-[4.75rem] items-center justify-between gap-5">
-          <Link to="/" className="font-serif text-2xl tracking-tight text-leaf-dark">Heather Knitting</Link>
-          <nav aria-label="주 메뉴" className="text-sm font-semibold text-leaf hover:underline"><Link to="/">도안 목록</Link></nav>
+      <header className="site-header">
+        <div className="frame flex min-h-16 items-center justify-between gap-3 sm:min-h-[4.5rem]">
+          <Link to="/" className="flex min-w-0 items-center gap-2.5 leading-tight sm:gap-3">
+            <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+            <span className="brand-name">이뿌니 소연의 뜨개질</span>
+          </Link>
+          <nav aria-label="주 메뉴" className="shrink-0">
+            <NavLink end to="/" className="nav-link">도안 목록</NavLink>
+          </nav>
         </div>
       </header>
-      <main className="frame py-10 sm:py-16">
+      <main className="frame pt-6 pb-14 sm:pt-10 sm:pb-24">
         <Routes>
           <Route index element={<PatternList />} />
           <Route path="/patterns/new" element={<PatternForm />} />
           <Route path="/patterns/:id" element={<PatternDetail />} />
-          <Route path="*" element={<div className="state-panel"><h1>페이지를 찾을 수 없습니다.</h1><Link to="/">도안 목록으로</Link></div>} />
+          <Route path="*" element={
+            <div className="state-panel">
+              <h1 className="text-xl font-bold">페이지를 찾을 수 없습니다.</h1>
+              <Link to="/" className="button button--secondary mt-5">도안 목록으로</Link>
+            </div>
+          } />
         </Routes>
       </main>
     </BrowserRouter>

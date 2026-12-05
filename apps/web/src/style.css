@@ -2,47 +2,80 @@
 
 @theme {
   --font-sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
-  --font-serif: Georgia, serif;
-  --color-ink: #25372f;
-  --color-muted: #5e6d62;
-  --color-leaf: #315a48;
-  --color-leaf-dark: #254735;
-  --color-line: #dce1d7;
-  --color-paper: #fffefa;
-  --color-linen: #f7f6f0;
-  --color-mist: #eaf0e7;
-  --color-error: #953a30;
+  --color-ink: #202437;
+  --color-muted: #60697e;
+  --color-accent: #4c45cf;
+  --color-accent-dark: #3b32ae;
+  --color-accent-soft: #eeecff;
+  --color-line: #e7eaf2;
+  --color-paper: #ffffff;
+  --color-canvas: #f6f7fb;
+  --color-field: #f4f6fa;
+  --color-error: #a33851;
 }
 
 @layer base {
-  body { @apply bg-linen font-sans text-ink antialiased; }
-  :focus-visible { @apply outline-2 outline-offset-3 outline-leaf; }
+  body { @apply bg-canvas font-sans text-ink antialiased; }
+  :focus-visible { @apply outline-2 outline-offset-3 outline-accent; }
+  ::selection { @apply bg-accent-soft text-accent-dark; }
 }
 
 @layer components {
-  .frame { @apply mx-auto w-[calc(100%-2rem)] max-w-[68rem] sm:w-[calc(100%-3rem)]; }
-  .page-heading { @apply mb-8 min-w-0; }
-  .page-heading h1 { @apply text-3xl leading-tight font-bold tracking-tight wrap-anywhere sm:text-5xl; }
-  .page-heading p, .page-heading time { @apply mt-3 block text-muted; }
-  .back-link { @apply mb-6 inline-block font-semibold text-leaf hover:underline; }
-  .button { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2 text-sm font-semibold whitespace-nowrap disabled:opacity-60; }
-  .button--primary { @apply bg-leaf text-white enabled:hover:bg-leaf-dark; }
-  a.button--primary:hover { @apply bg-leaf-dark; }
-  .button--secondary { @apply border-line bg-paper text-leaf hover:bg-mist disabled:hover:bg-paper; }
-  .text-button { @apply rounded px-2 py-1.5 text-sm text-error hover:underline; }
-  .state-panel { @apply rounded-2xl border border-line bg-paper px-5 py-12 text-center sm:py-20; }
-  .state-panel h2 { @apply text-xl font-semibold tracking-tight; }
-  .state-panel p { @apply my-2 text-muted; }
-  .state-panel .button { @apply mt-4; }
-  .form-section, .detail-section { @apply min-w-0 rounded-xl border border-line bg-paper p-5 sm:p-7; }
-  .form-section h2, .detail-section h2 { @apply text-lg font-semibold tracking-tight; }
-  .form-section label { @apply text-sm font-semibold; }
-  .form-section .field-title, .form-section h2 label { @apply text-lg; }
+  .frame { @apply mx-auto w-[calc(100%-2rem)] max-w-[68rem] sm:w-[calc(100%-4rem)]; }
+  .site-header { @apply border-b border-line bg-paper; }
+  .brand-mark {
+    @apply grid size-9 shrink-0 grid-cols-3 items-center justify-items-center gap-[2px] rounded-[.82rem] bg-accent p-[8px] sm:size-10;
+    box-shadow: 0 3px 9px #4c45cf2e;
+  }
+  .brand-mark i { @apply block h-3 w-[3px] -rotate-30 rounded-full bg-white; }
+  .brand-mark i:nth-child(2) { @apply h-4 opacity-80; }
+  .brand-mark i:nth-child(3) { @apply h-3 opacity-65; }
+  .brand-name { @apply text-[.94rem] font-extrabold tracking-[-.045em] sm:text-lg; }
+  .nav-link { @apply block rounded-xl px-3 py-2 text-[.8rem] font-semibold text-muted hover:bg-field hover:text-ink sm:px-4 sm:text-sm; }
+  .nav-link[aria-current=page] { @apply bg-accent-soft text-accent-dark; }
+
+  .page-heading { @apply mb-7 min-w-0 sm:mb-9; }
+  .page-heading h1 { @apply text-[2rem] leading-tight font-extrabold tracking-[-.06em] wrap-anywhere sm:text-[2.85rem]; }
+  .page-heading p, .page-heading time { @apply mt-3 block text-sm leading-relaxed text-muted sm:text-[.95rem]; }
+  .back-link { @apply mb-5 inline-flex min-h-10 items-center rounded-xl px-2 text-sm font-semibold text-muted hover:bg-paper hover:text-accent-dark; }
+  .button { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-transparent px-4 py-2.5 text-sm font-bold whitespace-nowrap motion-safe:transition-colors disabled:cursor-default disabled:opacity-60; }
+  .button--primary { @apply bg-accent text-white hover:bg-accent-dark disabled:hover:bg-accent; }
+  .button--secondary { @apply bg-accent-soft text-accent-dark hover:bg-[#e4e0ff] disabled:hover:bg-accent-soft; }
+  .button--quiet { @apply bg-field text-muted hover:bg-line hover:text-ink; }
+  .text-button { @apply cursor-pointer rounded-lg px-2.5 py-2 text-sm font-semibold text-error hover:bg-[#fbeff3]; }
+  .state-panel { @apply rounded-3xl border border-line bg-paper px-5 py-12 text-center sm:px-8 sm:py-16; }
+  .state-panel h3 { @apply text-xl font-extrabold tracking-tight; }
+  .state-panel p { @apply mt-2 text-sm leading-relaxed text-muted; }
+  .state-panel .button { @apply mt-5; }
+
+  .library-banner {
+    @apply relative isolate flex min-h-[15rem] items-center overflow-hidden rounded-[1.65rem] border border-[#e9e9fd] bg-[#f0f0ff] px-5 py-8 sm:min-h-[20rem] sm:rounded-[2rem] sm:px-10 lg:px-13;
+    background: linear-gradient(102deg, #f3f0ff, #eeefff 57%, #e0e4fb);
+  }
+  .library-banner__photo {
+    @apply pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-[58%] object-cover object-center opacity-85 sm:w-[55%] sm:opacity-100;
+    mask-image: linear-gradient(to right, transparent 0%, black 48%);
+  }
+  .empty-icon { @apply mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent; }
+  .empty-icon::before {
+    content: "";
+    @apply block h-6 w-5 rounded-[.3rem] border-2 border-current;
+    background: linear-gradient(currentColor, currentColor) 50% 42% / 54% 2px no-repeat,
+      linear-gradient(currentColor, currentColor) 50% 64% / 54% 2px no-repeat;
+  }
+  .card-cover-empty { @apply grid aspect-3/2 w-full place-items-center bg-linear-to-br from-[#f0eeff] to-[#f5f7fb]; }
+  .card-cover-empty .empty-icon { @apply mb-0 bg-white/70; }
+
+  .form-section, .detail-section { @apply min-w-0 rounded-[1.4rem] border border-line bg-paper p-5 sm:p-7; }
+  .form-section h2, .detail-section h2 { @apply text-lg font-extrabold tracking-[-.035em] sm:text-xl; }
+  .form-section label:not(.button) { @apply text-[.82rem] font-bold text-ink; }
+  .form-section .field-title, .form-section h2 label { @apply text-lg font-extrabold; }
   .form-section input:not([type=file]), .form-section textarea {
-    @apply mt-2 block w-full rounded-lg border border-[#bfcbbf] bg-white px-3 py-2.5 font-normal text-ink;
+    @apply mt-2 block w-full rounded-xl border border-transparent bg-field px-3.5 py-3 text-base font-medium text-ink placeholder:text-[#6b748a] focus:border-accent/55 focus:bg-paper focus:outline-hidden;
   }
-  .form-section textarea { @apply min-h-20 resize-y; }
-  .form-section input[type=file] {
-    @apply max-w-full text-sm file:mr-2 file:rounded-md file:border file:border-line file:bg-paper file:px-3 file:py-2 file:font-medium file:text-leaf;
+  .form-section input:not([type=file]):focus-visible, .form-section textarea:focus-visible {
+    @apply ring-2 ring-accent/25;
   }
+  .form-section textarea { @apply min-h-24 resize-y; }
+  .step-number { @apply inline-grid size-8 shrink-0 place-items-center rounded-[.66rem] bg-accent-soft text-sm font-extrabold tabular-nums text-accent-dark; }
 }
