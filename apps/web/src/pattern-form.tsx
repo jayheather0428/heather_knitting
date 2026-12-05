@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { request } from './patterns-api'
+import { Link, useNavigate, useParams } from 'react-router'
+import type { Pattern } from './patterns-api'
+import { imageUrl, matchRevision, patternPath, request } from './patterns-api'
+import { LoadMessage, usePatterns } from './pattern-pages'
 
 type Step = { key: number; title: string; description: string }
 type MaterialRow = { key: number; name: string; details: string }
@@ -26,15 +28,34 @@ function PhotoPreview({ photo, remove }: { photo: Photo; remove: () => void }) {
   )
 }
 
-export function PatternForm() {
+export function PatternEdit() {
+  const { id = '' } = useParams()
+  const { state, retry } = usePatterns<Pattern>(patternPath(id))
+  if (state && 'value' in state) return <PatternForm key={id} pattern={state.value} />
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <Link className="back-link" to={'/patterns' + patternPath(id)}>← 도안 상세</Link>
+      <LoadMessage error={state && 'error' in state ? state.error : undefined} retry={retry} />
+    </div>
+  )
+}
+
+export function PatternForm({ pattern }: { pattern?: Pattern }) {
   const navigate = useNavigate()
   const formId = useId()
-  const sequence = useRef(1)
+  const stepCount = Math.max(1, pattern?.steps.length ?? 0)
+  const sequence = useRef(stepCount + (pattern?.materials.length ?? 0))
   const sending = useRef(false)
-  const [title, setTitle] = useState('')
-  const [steps, setSteps] = useState<Step[]>([{ key: 0, title: '', description: '' }])
-  const [materials, setMaterials] = useState<MaterialRow[]>([])
+  const [title, setTitle] = useState(pattern?.title ?? '')
+  const [steps, setSteps] = useState<Step[]>(() => pattern?.steps.length
+    ? pattern.steps.map((description, key) => ({ key, description, title: pattern.stepTitles?.[key] ?? (key + 1) + '단계' }))
+    : [{ key: 0, title: '', description: '' }])
+  const [materials, setMaterials] = useState<MaterialRow[]>(() =>
+    pattern?.materials.map(({ name, details }, index) => ({ key: stepCount + index, name, details: details ?? '' })) ?? [])
   const [photos, setPhotos] = useState<Photo[]>([])
+  const [retainedImages, setRetainedImages] = useState(() => pattern?.images ?? [])
+  const back = pattern ? '/patterns' + patternPath(pattern.id) : '/'
   const [uploadError, setUploadError] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -47,7 +68,7 @@ export function PatternForm() {
       return
     }
     const bytes = photos.reduce((sum, { file }) => sum + file.size, 0)
-    if (photos.length + chosen.length > MAX_IMAGES || bytes + chosen.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) {
+    if (retainedImages.length + photos.length + chosen.length > MAX_IMAGES || bytes + chosen.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) {
       setUploadError('첨부할 이미지는 최대 8장, 전체 4 MB까지 가능합니다.')
       return
     }
@@ -75,9 +96,12 @@ export function PatternForm() {
         title: title.trim(),
         steps: steps.map((step) => ({ title: step.title.trim(), description: step.description.trim() })),
         materials: materials.map(({ name, details }) => ({ name: name.trim(), details: details.trim() || null })),
+        retainedImages,
       }))
       for (const { file } of photos) body.append('images', file)
-      const { id } = await request<{ id: string }>('', { method: 'POST', body })
+      const { id } = pattern
+        ? await request<{ id: string }>(patternPath(pattern.id), { method: 'PUT', body, headers: matchRevision(pattern.revision) })
+        : await request<{ id: string }>('', { method: 'POST', body })
       navigate('/patterns/' + id, { replace: true })
     } catch (error) {
       setError(error instanceof Error ? error.message : '도안을 저장할 수 없습니다.')
@@ -89,10 +113,10 @@ export function PatternForm() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <Link className="back-link" to="/">← 도안 목록</Link>
+      <Link className="back-link" to={back}>{pattern ? '← 도안 상세' : '← 도안 목록'}</Link>
       <header className="page-heading">
-        <h1>도안 등록</h1>
-        <p>제목과 뜨개 순서를 적어 새 도안을 만들어 보세요.</p>
+        <h1>{pattern ? '도안 수정' : '도안 등록'}</h1>
+        {!pattern && <p>제목과 뜨개 순서를 적어 새 도안을 만들어 보세요.</p>}
       </header>
 
       <form onSubmit={save} aria-busy={pending}>
@@ -163,7 +187,7 @@ export function PatternForm() {
                 <h2>도안 이미지</h2>
                 <span className="text-xs font-medium text-muted">선택</span>
               </div>
-              <span className="rounded-full bg-field px-2.5 py-1 text-xs font-bold tabular-nums text-muted">{photos.length} / 8</span>
+              <span className="rounded-full bg-field px-2.5 py-1 text-xs font-bold tabular-nums text-muted">{retainedImages.length + photos.length} / {MAX_IMAGES}</span>
             </div>
             <div className="mt-4 rounded-2xl border border-dashed border-[#cbd0ee] bg-field px-3 py-5 text-center sm:py-6">
               <input type="file" id={formId + '-images'} className="peer sr-only" multiple accept="image/jpeg,image/png,image/webp"
@@ -171,10 +195,20 @@ export function PatternForm() {
               <label htmlFor={formId + '-images'} className="button button--secondary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-accent">
                 이미지 선택
               </label>
-              <p id={formId + '-hint'} className="mt-2.5 text-xs leading-relaxed text-muted">JPG, PNG, WebP · 최대 8장, 전체 4 MB</p>
+              <p id={formId + '-hint'} className="mt-2.5 text-xs leading-relaxed text-muted">
+                JPG, PNG, WebP · 최대 8장, {pattern ? '새 이미지 합계' : '전체'} 4 MB
+              </p>
             </div>
             {uploadError && <p className="mt-3 text-sm text-error" role="alert">{uploadError}</p>}
-            {photos.length > 0 && <ul className="mt-3 grid gap-2">
+            {(retainedImages.length > 0 || photos.length > 0) && <ul className="mt-3 grid gap-2">
+              {pattern && retainedImages.map((position, index) => (
+                <li key={'existing-' + position} className="flex items-center gap-3 rounded-xl bg-field p-2 text-sm">
+                  <img className="size-11 rounded-lg object-cover" src={imageUrl(pattern.id, position, pattern.revision)} alt="" />
+                  <span className="flex-1">기존 이미지 {index + 1}</span>
+                  <button type="button" className="text-button" aria-label={'기존 이미지 ' + (index + 1) + ' 제거'}
+                    onClick={() => { setUploadError(''); setRetainedImages(retainedImages.filter((image) => image !== position)) }}>제거</button>
+                </li>
+              ))}
               {photos.map((photo) => <PhotoPreview key={photo.key} photo={photo}
                 remove={() => { setUploadError(''); setPhotos(photos.filter(({ key }) => key !== photo.key)) }} />)}
             </ul>}
@@ -184,9 +218,9 @@ export function PatternForm() {
         <div className="sticky bottom-2 z-10 mt-4 rounded-[1.2rem] border border-line bg-paper p-2.5 shadow-[0_8px_24px_#333b651c] sm:static sm:mt-6 sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
           {error && <p className="px-2 py-2 text-sm text-error sm:px-0" role="alert">{error}</p>}
           <div className="flex justify-end gap-2.5">
-            <Link to="/" className="button button--quiet">취소</Link>
+            <Link to={back} className="button button--quiet">취소</Link>
             <button className="button button--primary flex-1 sm:flex-none sm:px-8" disabled={pending}>
-              {pending ? '저장 중…' : '도안 저장'}
+              {pending ? '저장 중…' : pattern ? '수정 저장' : '도안 저장'}
             </button>
           </div>
         </div>

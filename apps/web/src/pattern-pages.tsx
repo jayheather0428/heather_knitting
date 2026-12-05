@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern, PatternSummary } from './patterns-api'
-import { formatDate, imageUrl, request } from './patterns-api'
+import { formatDate, imageUrl, matchRevision, patternPath, request } from './patterns-api'
 
 type LoadState<T> = { path: string; value: T } | { path: string; error: string } | null
 
-function usePatterns<T>(path: string) {
+export function usePatterns<T>(path: string) {
   const [state, setState] = useState<LoadState<T>>(null)
   const [attempt, setAttempt] = useState(0)
 
@@ -25,7 +25,7 @@ function usePatterns<T>(path: string) {
   }
 }
 
-function LoadMessage({ error, retry }: { error?: string; retry: () => void }) {
+export function LoadMessage({ error, retry }: { error?: string; retry: () => void }) {
   return (
     <div className="state-panel" role={error ? 'alert' : 'status'}>
       <p>{error ?? '도안을 불러오는 중입니다.'}</p>
@@ -71,7 +71,7 @@ export function PatternList() {
                 <li key={pattern.id}>
                   <Link className="group flex h-full flex-col overflow-hidden rounded-[1.4rem] border border-line bg-paper motion-safe:transition-shadow hover:border-accent/35 hover:shadow-[0_10px_28px_#333b6510]" to={'/patterns/' + pattern.id}>
                     {pattern.coverPosition !== null ? (
-                      <img className="aspect-3/2 w-full bg-field object-cover" src={imageUrl(pattern.id, pattern.coverPosition)} alt="" loading="lazy" />
+                      <img className="aspect-3/2 w-full bg-field object-cover" src={imageUrl(pattern.id, pattern.coverPosition, pattern.revision)} alt="" loading="lazy" />
                     ) : (
                       <div className="card-cover-empty" aria-hidden="true"><span className="empty-icon" /></div>
                     )}
@@ -92,9 +92,53 @@ export function PatternList() {
   )
 }
 
+function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () => void }) {
+  const navigate = useNavigate()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+
+  async function remove() {
+    setError('')
+    setPending(true)
+    try {
+      await request(patternPath(pattern.id), { method: 'DELETE', headers: matchRevision(pattern.revision) })
+      navigate('/', { replace: true })
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '도안을 삭제할 수 없습니다.')
+      setPending(false)
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="delete-pattern-title" aria-describedby="delete-pattern-message"
+      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-3xl border border-line bg-paper p-6 text-ink shadow-xl backdrop:bg-ink/45"
+      onCancel={(event) => { event.preventDefault(); if (!pending) close() }}>
+      <h2 id="delete-pattern-title" className="text-xl font-extrabold tracking-tight">도안을 삭제할까요?</h2>
+      <p id="delete-pattern-message" className="mt-3 text-sm leading-relaxed text-muted wrap-anywhere">
+        ‘{pattern.title}’의 단계, 준비물, 이미지가 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.
+      </p>
+      {error && <p role="alert" className="mt-3 text-sm text-error">{error}</p>}
+      <div className="mt-6 flex justify-end gap-2">
+        <button type="button" className="button button--quiet" autoFocus disabled={pending} onClick={close}>취소</button>
+        <button type="button" className="button button--danger" disabled={pending} onClick={remove}>
+          {pending ? '삭제 중…' : '삭제하기'}
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
 export function PatternDetail() {
   const { id = '' } = useParams()
-  const { state, retry } = usePatterns<Pattern>('/' + encodeURIComponent(id))
+  const { state, retry } = usePatterns<Pattern>(patternPath(id))
+  const [showDelete, setShowDelete] = useState(false)
   const pattern = state && 'value' in state ? state.value : null
 
   return (
@@ -102,18 +146,25 @@ export function PatternDetail() {
       <Link className="back-link" to="/">← 도안 목록</Link>
       {!pattern ? <LoadMessage error={state && 'error' in state ? state.error : undefined} retry={retry} /> : (
         <article>
-          <header className="page-heading">
-            <h1>{pattern.title}</h1>
-            <time dateTime={pattern.createdAt}>{formatDate(pattern.createdAt)}</time>
+          <header className="page-heading flex flex-wrap items-end justify-between gap-4">
+            <div className="min-w-0">
+              <h1>{pattern.title}</h1>
+              <time dateTime={pattern.createdAt}>{formatDate(pattern.createdAt)}</time>
+            </div>
+            <div className="flex gap-2">
+              <Link to={'/patterns' + patternPath(pattern.id) + '/edit'} className="button button--secondary">수정</Link>
+              <button type="button" className="button button--danger" onClick={() => setShowDelete(true)}>삭제</button>
+            </div>
           </header>
+          {showDelete && <DeletePatternDialog pattern={pattern} close={() => setShowDelete(false)} />}
           {pattern.images.length > 0 && (
             <section className="detail-section mb-4 sm:mb-5" aria-labelledby="pattern-images">
               <h2 id="pattern-images">도안 이미지</h2>
               <ul className={pattern.images.length > 1 ? 'mt-4 grid gap-3 sm:grid-cols-2' : 'mt-4 grid gap-3'}>
                 {pattern.images.map((position, index) => (
                   <li key={position} className="min-w-0">
-                    <a className="group relative block overflow-hidden rounded-2xl bg-field" href={imageUrl(pattern.id, position)} target="_blank" rel="noreferrer" aria-label={'도안 이미지 ' + (index + 1) + ' 원본 열기'}>
-                      <img className="aspect-4/3 w-full object-contain" src={imageUrl(pattern.id, position)} alt={pattern.title + ' 도안 이미지 ' + (index + 1)} loading="lazy" />
+                    <a className="group relative block overflow-hidden rounded-2xl bg-field" href={imageUrl(pattern.id, position, pattern.revision)} target="_blank" rel="noreferrer" aria-label={'도안 이미지 ' + (index + 1) + ' 원본 열기'}>
+                      <img className="aspect-4/3 w-full object-contain" src={imageUrl(pattern.id, position, pattern.revision)} alt={pattern.title + ' 도안 이미지 ' + (index + 1)} loading="lazy" />
                       <span aria-hidden="true" className="absolute right-3 bottom-3 rounded-lg bg-paper/95 px-2 py-1 font-semibold text-accent shadow-sm group-hover:bg-accent group-hover:text-white">↗</span>
                     </a>
                   </li>

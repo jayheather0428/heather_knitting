@@ -41,6 +41,7 @@
   .button { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-transparent px-4 py-2.5 text-sm font-bold whitespace-nowrap motion-safe:transition-colors disabled:cursor-default disabled:opacity-60; }
   .button--primary { @apply bg-accent text-white hover:bg-accent-dark disabled:hover:bg-accent; }
   .button--secondary { @apply bg-accent-soft text-accent-dark hover:bg-[#e4e0ff] disabled:hover:bg-accent-soft; }
+  .button--danger { @apply bg-[#fbeff3] text-error hover:bg-[#f7e2e9]; }
   .button--quiet { @apply bg-field text-muted hover:bg-line hover:text-ink; }
   .text-button { @apply cursor-pointer rounded-lg px-2.5 py-2 text-sm font-semibold text-error hover:bg-[#fbeff3]; }
   .state-panel { @apply rounded-3xl border border-line bg-paper px-5 py-12 text-center sm:px-8 sm:py-16; }

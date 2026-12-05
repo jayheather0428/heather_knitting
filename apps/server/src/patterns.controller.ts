@@ -1,16 +1,26 @@
 import {
-  BadRequestException, Body, Controller, Get, Header, Inject, Param, ParseIntPipe,
-  Post, StreamableFile, UploadedFiles, UseInterceptors,
+  BadRequestException, Body, Controller, Delete, Get, Header, Headers, Inject, Param, ParseIntPipe,
+  Post, Put, StreamableFile, UploadedFiles, UseInterceptors,
 } from '@nestjs/common'
 import { FilesInterceptor } from '@nestjs/platform-express'
-import { MAX_IMAGE_BYTES, MAX_IMAGES, parsePattern, validateImages } from './patterns.input.js'
+import { MAX_IMAGE_BYTES, MAX_IMAGES, parsePattern, parsePatternEdit, validateImages } from './patterns.input.js'
 import { PatternsService } from './patterns.service.js'
+
+const UploadImages = FilesInterceptor('images', MAX_IMAGES, {
+  limits: { fields: 1, fieldSize: 256_000, fileSize: MAX_IMAGE_BYTES, parts: MAX_IMAGES + 2 },
+})
 
 function patternId(id: string) {
   if (!/^[1-9][0-9]{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) {
     throw new BadRequestException('도안 번호가 올바르지 않습니다.')
   }
   return id
+}
+
+function patternRevision(ifMatch?: string) {
+  const revision = ifMatch?.match(/^"(\d{1,10})"$/)?.[1]
+  if (!revision) throw new BadRequestException('도안 상세 화면을 다시 열고 시도해 주세요.')
+  return revision
 }
 
 @Controller('patterns')
@@ -28,11 +38,25 @@ export class PatternsController {
   }
 
   @Post()
-  @UseInterceptors(FilesInterceptor('images', MAX_IMAGES, {
-    limits: { fields: 1, fieldSize: 256_000, fileSize: MAX_IMAGE_BYTES, parts: MAX_IMAGES + 2 },
-  }))
+  @UseInterceptors(UploadImages)
   async create(@Body('pattern') pattern: unknown, @UploadedFiles() files: Express.Multer.File[] = []) {
-    return this.patterns.create(parsePattern(pattern), await validateImages(files))
+    return this.patterns.save(parsePattern(pattern), await validateImages(files))
+  }
+
+  @Put(':id')
+  @UseInterceptors(UploadImages)
+  async update(
+    @Param('id') id: string, @Headers('if-match') ifMatch: string | undefined,
+    @Body('pattern') pattern: unknown, @UploadedFiles() files: Express.Multer.File[] = [],
+  ) {
+    const revision = patternRevision(ifMatch)
+    const { draft, retainedImages } = parsePatternEdit(pattern, files.length)
+    return this.patterns.save(draft, await validateImages(files), { id: patternId(id), revision, retainedImages })
+  }
+
+  @Delete(':id')
+  delete(@Param('id') id: string, @Headers('if-match') ifMatch?: string) {
+    return this.patterns.delete(patternId(id), patternRevision(ifMatch))
   }
 
   @Get(':id/images/:position')

@@ -19,14 +19,17 @@ function text(value: unknown, field: string, max: number): string {
   return value.trim()
 }
 
-export function parsePattern(value: unknown) {
+function parsePayload(value: unknown) {
   let parsed: unknown
   try {
     parsed = typeof value === 'string' ? JSON.parse(value) : undefined
   } catch {
     throw new BadRequestException('도안 정보 형식이 올바르지 않습니다.')
   }
-  const { title, steps, materials } = record(parsed)
+  return record(parsed)
+}
+
+function parseDraft({ title, steps, materials }: Record<string, unknown>) {
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > 30) {
     throw new BadRequestException('설명은 1~30단계까지 등록할 수 있습니다.')
   }
@@ -53,6 +56,24 @@ export function parsePattern(value: unknown) {
       }
     }),
   }
+}
+
+export function parsePattern(value: unknown) {
+  return parseDraft(parsePayload(value))
+}
+
+export function parsePatternEdit(value: unknown, newImageCount: number) {
+  const payload = parsePayload(value)
+  const { retainedImages } = payload
+  if (!Array.isArray(retainedImages) || retainedImages.some(
+    (position) => !Number.isInteger(position) || position < 1 || position > 2_147_483_647,
+  ) || new Set(retainedImages).size !== retainedImages.length) {
+    throw new BadRequestException('유지할 이미지 목록이 올바르지 않습니다.')
+  }
+  if (retainedImages.length + newImageCount > MAX_IMAGES) {
+    throw new BadRequestException('이미지는 최대 8장까지 등록할 수 있습니다.')
+  }
+  return { draft: parseDraft(payload), retainedImages: retainedImages as number[] }
 }
 
 export async function validateImages(files: Express.Multer.File[]) {

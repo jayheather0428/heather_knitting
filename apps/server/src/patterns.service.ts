@@ -1,10 +1,14 @@
-import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common'
+import {
+  BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException,
+} from '@nestjs/common'
 import { Pool } from 'pg'
+import type { PoolClient } from 'pg'
 import { PatternImages } from './pattern-images.js'
 import type { parsePattern, validateImages } from './patterns.input.js'
 
 type Draft = ReturnType<typeof parsePattern>
 type Images = Awaited<ReturnType<typeof validateImages>>
+type Edit = { id: string; revision: string; retainedImages: number[] }
 
 @Injectable()
 export class PatternsService {
@@ -15,7 +19,7 @@ export class PatternsService {
 
   async list() {
     const { rows } = await this.database().query(`
-      SELECT p.id, p.title, p.created_at AS "createdAt",
+      SELECT p.id, p.title, p.created_at AS "createdAt", p.xmin::text AS revision,
         (SELECT count(*)::integer FROM public.knitting_pattern_steps s WHERE s.pattern_id = p.id) AS "stepCount",
         (SELECT i.position FROM public.knitting_pattern_images i WHERE i.pattern_id = p.id ORDER BY i.position LIMIT 1) AS "coverPosition"
       FROM public.knitting_patterns p
@@ -26,7 +30,7 @@ export class PatternsService {
 
   async detail(id: string) {
     const { rows: [pattern] } = await this.database().query(`
-      SELECT p.id, p.title, p.created_at AS "createdAt",
+      SELECT p.id, p.title, p.created_at AS "createdAt", p.xmin::text AS revision,
         ARRAY(SELECT description FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS steps,
         ARRAY(SELECT COALESCE(title, position || '단계')
           FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS "stepTitles",
@@ -48,47 +52,120 @@ export class PatternsService {
     return this.storage.open(image.blob_path)
   }
 
-  async create(draft: Draft, images: Images) {
+  async save(draft: Draft, images: Images, edit?: Edit) {
     const db = this.database()
     const paths: string[] = []
-    let insertStarted = false
     try {
       for (const image of images) paths.push(await this.storage.save(image))
-      insertStarted = true
-      const { rows: [pattern] } = await db.query<{ id: string }>(`
-        WITH pattern AS (
-          INSERT INTO public.knitting_patterns (title) VALUES ($1) RETURNING id
-        ), steps AS (
-          INSERT INTO public.knitting_pattern_steps (pattern_id, position, title, description)
-          SELECT id, position, item->>'title', item->>'description' FROM pattern
-          CROSS JOIN jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, position)
-        ), materials AS (
-          INSERT INTO public.knitting_pattern_materials (pattern_id, position, name, details)
-          SELECT id, position, item->>'name', item->>'details' FROM pattern
-          CROSS JOIN jsonb_array_elements($3::jsonb) WITH ORDINALITY AS entries(item, position)
-        ), images AS (
-          INSERT INTO public.knitting_pattern_images (pattern_id, position, blob_path)
-          SELECT id, position, path FROM pattern
-          CROSS JOIN unnest($4::text[]) WITH ORDINALITY AS item(path, position)
-        )
-        SELECT id FROM pattern
-      `, [draft.title, JSON.stringify(draft.steps), JSON.stringify(draft.materials), paths])
-      return pattern
-    } catch (error) {
-      if (paths.length > 0) {
-        try {
-          // If the insert outcome is unknown, remove only files confirmed not to be referenced.
-          const referenced = insertStarted ? await db.query<{ blob_path: string }>(
-            'SELECT blob_path FROM public.knitting_pattern_images WHERE blob_path = ANY($1::text[])',
-            [paths],
-          ) : { rows: [] }
-          const keep = new Set(referenced.rows.map((row) => row.blob_path))
-          await this.storage.remove(paths.filter((path) => !keep.has(path)))
-        } catch {
-          this.logger.warn('Unable to clean up images after a failed pattern registration.')
+      const result = await this.transaction(db, async (client) => {
+        const pattern = edit ? await this.update(client, draft.title, edit) : {
+          id: (await client.query<{ id: string }>(
+            'INSERT INTO public.knitting_patterns (title) VALUES ($1) RETURNING id', [draft.title],
+          )).rows[0].id,
+          imageOffset: 0,
+          removed: [],
         }
-      }
+        await client.query(`
+          WITH steps AS (
+            INSERT INTO public.knitting_pattern_steps (pattern_id, position, title, description)
+            SELECT $1, position, item->>'title', item->>'description'
+            FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, position)
+          ), materials AS (
+            INSERT INTO public.knitting_pattern_materials (pattern_id, position, name, details)
+            SELECT $1, position, item->>'name', item->>'details'
+            FROM jsonb_array_elements($3::jsonb) WITH ORDINALITY AS entries(item, position)
+          )
+          INSERT INTO public.knitting_pattern_images (pattern_id, position, blob_path)
+          SELECT $1, position + $5::integer, path
+          FROM unnest($4::text[]) WITH ORDINALITY AS item(path, position)
+        `, [pattern.id, JSON.stringify(draft.steps), JSON.stringify(draft.materials), paths, pattern.imageOffset])
+        return pattern
+      })
+
+      await this.removeUnreferenced(db, result.removed)
+      return { id: result.id }
+    } catch (error) {
+      await this.removeUnreferenced(db, paths)
       throw error
+    }
+  }
+
+  async delete(id: string, revision: string) {
+    const db = this.database()
+    const paths = await this.transaction(db, async (client) => {
+      await this.lockPattern(client, id, revision)
+      const { rows } = await client.query<{ blob_path: string }>(
+        'SELECT blob_path FROM public.knitting_pattern_images WHERE pattern_id = $1', [id],
+      )
+      await client.query('DELETE FROM public.knitting_patterns WHERE id = $1', [id])
+      return rows.map(({ blob_path }) => blob_path)
+    })
+    await this.removeUnreferenced(db, paths)
+    return { id }
+  }
+
+  private async update(client: PoolClient, title: string, { id, revision, retainedImages }: Edit) {
+    await this.lockPattern(client, id, revision)
+    const { rows } = await client.query<{ position: number; blob_path: string }>(
+      'SELECT position, blob_path FROM public.knitting_pattern_images WHERE pattern_id = $1 ORDER BY position',
+      [id],
+    )
+    const existing = new Set(rows.map(({ position }) => position))
+    if (retainedImages.some((position) => !existing.has(position))) {
+      throw new BadRequestException('이 도안에 없는 이미지가 포함되어 있습니다.')
+    }
+
+    await client.query('UPDATE public.knitting_patterns SET title = $2 WHERE id = $1', [id, title])
+    await client.query('DELETE FROM public.knitting_pattern_steps WHERE pattern_id = $1', [id])
+    await client.query('DELETE FROM public.knitting_pattern_materials WHERE pattern_id = $1', [id])
+    const { rows: removed } = await client.query<{ blob_path: string }>(`
+      DELETE FROM public.knitting_pattern_images
+      WHERE pattern_id = $1 AND NOT (position = ANY($2::integer[])) RETURNING blob_path
+    `, [id, retainedImages])
+    return {
+      id,
+      imageOffset: rows.at(-1)?.position ?? 0,
+      removed: removed.map(({ blob_path }) => blob_path),
+    }
+  }
+
+  private async lockPattern(client: PoolClient, id: string, revision: string) {
+    const { rows: [pattern] } = await client.query<{ revision: string }>(
+      'SELECT xmin::text AS revision FROM public.knitting_patterns WHERE id = $1 FOR UPDATE', [id],
+    )
+    if (!pattern) throw new NotFoundException('도안을 찾을 수 없습니다.')
+    if (pattern.revision !== revision) {
+      throw new ConflictException('도안이 변경되었습니다. 상세 화면을 다시 열어 최신 내용에서 작업해 주세요.')
+    }
+  }
+
+  private async transaction<T>(db: Pool, operation: (client: PoolClient) => Promise<T>) {
+    const client = await db.connect()
+    let discard = false
+    try {
+      await client.query('BEGIN')
+      const result = await operation(client)
+      await client.query('COMMIT')
+      return result
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => { discard = true })
+      throw error
+    } finally {
+      client.release(discard)
+    }
+  }
+
+  private async removeUnreferenced(db: Pool, paths: string[]) {
+    if (paths.length === 0) return
+    try {
+      // A failed commit can be ambiguous. Keep files that still have a DB reference.
+      const { rows } = await db.query<{ blob_path: string }>(
+        'SELECT blob_path FROM public.knitting_pattern_images WHERE blob_path = ANY($1::text[])', [paths],
+      )
+      const referenced = new Set(rows.map(({ blob_path }) => blob_path))
+      await this.storage.remove(paths.filter((path) => !referenced.has(path)))
+    } catch {
+      this.logger.warn('Unable to clean up unreferenced pattern images.')
     }
   }
 

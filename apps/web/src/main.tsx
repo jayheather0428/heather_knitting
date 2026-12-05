@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router'
-import { PatternForm } from './pattern-form'
+import { PatternEdit, PatternForm } from './pattern-form'
 import { PatternDetail, PatternList } from './pattern-pages'
 import './style.css'
 
@@ -24,6 +24,7 @@ function App() {
           <Route index element={<PatternList />} />
           <Route path="/patterns/new" element={<PatternForm />} />
           <Route path="/patterns/:id" element={<PatternDetail />} />
+          <Route path="/patterns/:id/edit" element={<PatternEdit />} />
           <Route path="*" element={
             <div className="state-panel">
               <h1 className="text-xl font-bold">페이지를 찾을 수 없습니다.</h1>

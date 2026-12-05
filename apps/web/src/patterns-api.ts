@@ -1,5 +1,6 @@
 export type PatternSummary = {
   id: string
+  revision: string
   title: string
   createdAt: string
   stepCount: number
@@ -8,15 +9,23 @@ export type PatternSummary = {
 
 export type Material = { name: string; details: string | null }
 
-export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt'> & {
+export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt' | 'revision'> & {
   steps: string[]
   stepTitles?: string[]
   materials: Material[]
   images: number[]
 }
 
-export function imageUrl(id: string, position: number) {
-  return '/api/patterns/' + encodeURIComponent(id) + '/images/' + position
+export function imageUrl(id: string, position: number, revision: string) {
+  return '/api/patterns/' + encodeURIComponent(id) + '/images/' + position + '?v=' + encodeURIComponent(revision)
+}
+
+export function patternPath(id: string) {
+  return '/' + encodeURIComponent(id)
+}
+
+export function matchRevision(revision: string) {
+  return { 'If-Match': '"' + revision + '"' }
 }
 
 export function formatDate(value: string) {
