@@ -1,19 +1,23 @@
 {
   "name": "heather-knitting",
-  "version": "0.0.0",
   "private": true,
-  "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "dev": "concurrently --kill-others --names web,server \"npm run dev:web\" \"npm run dev:server\"",
+    "dev:web": "npm run dev --workspace apps/web --",
+    "dev:server": "npm run dev --workspace apps/server --",
+    "build": "npm run build --workspaces",
+    "preview": "npm run preview --workspace apps/web --",
+    "start": "npm run start --workspace apps/server --"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^6.3.1",
-    "vite": "^8.4.1"
+    "concurrently": "^9.2.1"
+  },
+  "overrides": {
+    "@nestjs/cli": {
+      "minimatch": "11.0.10"
+    }
   }
 }
