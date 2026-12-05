@@ -11,6 +11,7 @@ const HOOK_GUIDELINES = [
   { minMm: 6.5, maxMm: 9, minStitches: 8, maxStitches: 11 },
   { minMm: 9, maxMm: 15, minStitches: 7, maxStitches: 9 },
 ]
+const DEFAULT_REFERENCE_HOOK_MM = 4
 const formatLength = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
 
 function estimateGauge(hookSizeMm: number) {
@@ -35,12 +36,14 @@ export function PatternSizing({ pattern, renderSteps }: {
   const base = options.find(({ index }) => index === selectedStep)?.stitches ?? baseStitchCount
   const [gaugeInput, setGaugeInput] = useState(String(gaugeStitchesPer10cm ?? ''))
   const [targetInput, setTargetInput] = useState('')
-  const [showOriginal, setShowOriginal] = useState(false)
+  const [referenceHookInput, setReferenceHookInput] = useState(String(DEFAULT_REFERENCE_HOOK_MM))
   const measuredGauge = Number(gaugeInput)
   const target = Number(targetInput)
   const validGauge = measuredGauge >= 1 && measuredGauge <= 200
   const validTarget = target >= 0.1 && target <= 10000
-  const reference = !gaugeInput && hookSizeMm != null ? estimateGauge(hookSizeMm) : null
+  const savedHookGauge = hookSizeMm == null ? null : estimateGauge(hookSizeMm)
+  const showReferenceHook = !gaugeInput && savedHookGauge == null
+  const reference = !gaugeInput ? savedHookGauge ?? estimateGauge(Number(referenceHookInput)) : null
   const gauge = validGauge ? measuredGauge : reference?.midpoint
   const baseline = base != null && gauge ? base * 10 / gauge : null
   const targetStitches = baseline != null && gauge && validTarget ? Math.max(1, Math.round(target * gauge / 10)) : null
@@ -80,12 +83,21 @@ export function PatternSizing({ pattern, renderSteps }: {
               </label>
               <label>목표 길이 (cm)
                 <input type="number" inputMode="decimal" min={0.1} max={10000} step="any" placeholder="예: 26"
-                  value={targetInput} onChange={(event) => {
-                    setTargetInput(event.target.value)
-                    setShowOriginal(false)
-                  }} />
+                  value={targetInput} onChange={(event) => setTargetInput(event.target.value)} />
               </label>
             </div>
+            {showReferenceHook && (
+              <div className="mt-4 rounded-xl bg-field p-3">
+                <label className="block sm:max-w-56">참고용 코바늘 굵기 (mm)
+                  <input type="number" inputMode="decimal" min={2.25} max={15} step="any"
+                    value={referenceHookInput} onChange={(event) => setReferenceHookInput(event.target.value)} />
+                </label>
+                <p className="mt-2 text-xs leading-relaxed text-muted">
+                  {hookSizeMm == null ? '이 도안에는 코바늘 굵기가 등록되어 있지 않아요.' : '도안의 코바늘 굵기가 참고 범위(2.25–15 mm) 밖이에요.'}
+                  {' 참고용 굵기의 기본값은 4 mm이며, 이 값은 도안에 저장되지 않아요.'}
+                </p>
+              </div>
+            )}
             <div className="mt-4 grid gap-2 sm:grid-cols-2" aria-live="polite">
               <div className="rounded-2xl bg-field p-4">
                 <p className="text-sm font-bold text-muted">예상 길이</p>
@@ -110,30 +122,20 @@ export function PatternSizing({ pattern, renderSteps }: {
                 ? '실측 게이지로 계산했어요. 같은 실과 뜨는 방법을 기준으로, 코 수는 가장 가까운 정수로 표시해요.'
                 : reference
                   ? <>코바늘 굵기 기준의 짧은뜨기 참고치예요. 실과 손땀에 따라 달라져요. 샘플에서 잰 게이지가 있다면 입력해 주세요. <a href={CYC_GUIDE} target="_blank" rel="noreferrer" className="underline">Craft Yarn Council</a></>
-                  : '이 도안에서 쓸 실과 뜨는 방법으로 샘플을 떠서, 10 cm에 들어가는 코 수를 입력해 주세요.'}
+                  : showReferenceHook
+                    ? '참고용 코바늘 굵기를 2.25–15 mm로 입력하거나 실측 게이지를 입력해 주세요.'
+                    : '실측 게이지는 10 cm당 1~200코 사이로 입력해 주세요.'}
             </p>
           </>
         )}
       </details>
       {scale != null && (
-        <div className="mt-4 rounded-2xl bg-field p-3.5 sm:p-4">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="단계 보기">
-            <button type="button" aria-pressed={showOriginal}
-              className={'button ' + (showOriginal ? 'button--primary' : 'button--secondary')}
-              onClick={() => setShowOriginal(true)}>원본 단계</button>
-            <button type="button" aria-pressed={!showOriginal}
-              className={'button ' + (!showOriginal ? 'button--primary' : 'button--secondary')}
-              onClick={() => setShowOriginal(false)}>변경 단계</button>
-          </div>
-          {!showOriginal && (
-            <p className="mt-2 text-sm leading-relaxed text-muted" role="status">
-              목표 {formatLength.format(target)} cm 기준으로 각 단계의 코 수를 비례 조정했어요.
-              늘림·줄임 위치와 반복 순서는 원본 단계에서 확인해 주세요.
-            </p>
-          )}
-        </div>
+        <p className="mt-4 rounded-2xl bg-field p-3.5 text-sm leading-relaxed text-muted sm:p-4" role="status">
+          목표 {formatLength.format(target)} cm 기준으로, 단계 설명에 원본 → 변경 코 수를 표시했어요.
+          늘림·줄임 위치와 반복 순서는 도안 설명을 참고해 주세요.
+        </p>
       )}
-      {renderSteps(showOriginal ? null : scale)}
+      {renderSteps(scale)}
     </>
   )
 }

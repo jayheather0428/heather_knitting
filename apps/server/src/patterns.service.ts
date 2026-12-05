@@ -4,7 +4,7 @@ import {
 import { Pool } from 'pg'
 import type { PoolClient } from 'pg'
 import { PatternImages } from './pattern-images.js'
-import { extractStepStitchCount } from './pattern-stitch-count.js'
+import { analyzeStepStitchCounts } from './pattern-stitch-count.js'
 import type { parsePattern, validateImages } from './patterns.input.js'
 
 type Draft = ReturnType<typeof parsePattern>
@@ -51,12 +51,12 @@ export class PatternsService {
       FROM public.knitting_patterns p WHERE p.id = $1
     `, [id])
     if (!pattern) throw new NotFoundException('도안을 찾을 수 없습니다.')
-    const stepStitchCounts = pattern.steps.map((description, index) =>
-      pattern.stepStitchCounts[index] ?? extractStepStitchCount(description),
-    )
+    const stepAnalysis = pattern.steps.map(analyzeStepStitchCounts)
+    const stepStitchCounts = stepAnalysis.map(({ count }, index) => pattern.stepStitchCounts[index] ?? count)
     return {
       ...pattern,
       stepStitchCounts,
+      stepStitchMentions: stepAnalysis.map(({ mentions }) => mentions),
       baseStitchCount: pattern.baseStitchCount ?? stepStitchCounts.find((count) => count !== null) ?? null,
     }
   }

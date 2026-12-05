@@ -11,6 +11,7 @@ export type PatternSummary = {
 }
 
 export type Material = { name: string; details: string | null }
+export type StitchCountMention = { start: number; end: number; count: number }
 
 export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt' | 'revision'> & {
   stitchGlossary: string | null
@@ -20,6 +21,7 @@ export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt' | 'revis
   steps: string[]
   stepTitles?: string[]
   stepStitchCounts?: (number | null)[]
+  stepStitchMentions?: StitchCountMention[][]
   materials: Material[]
   images: number[]
 }

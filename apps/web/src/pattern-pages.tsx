@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import libraryPhoto from './assets/knitting-library.webp'
-import type { Pattern } from './patterns-api'
+import type { Pattern, StitchCountMention } from './patterns-api'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
@@ -159,38 +159,58 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
   )
 }
 
-function adjustedStepDescription(count: number | null, previous: number | null | undefined) {
-  if (count == null) return '이 단계는 기준 코 수를 찾을 수 없어 조정값을 표시할 수 없어요.'
-  const finish = '이 단계가 끝났을 때 ' + count.toLocaleString('ko-KR') + '코가 되도록 맞춰요.'
-  if (previous == null || previous === count) return finish
-  const difference = Math.abs(count - previous).toLocaleString('ko-KR')
-  return finish + ' 같은 편물을 이어 뜬다면 앞 단계보다 ' + difference + '코 ' + (count > previous ? '늘려요.' : '줄여요.')
+function scaleStitches(count: number, scale: number) {
+  return Math.max(1, Math.round(count * scale)).toLocaleString('ko-KR')
+}
+
+function StepDescription({ description, mentions, scale }: {
+  description: string
+  mentions?: StitchCountMention[]
+  scale: number | null
+}) {
+  if (scale == null || !mentions?.length) return description
+  return (
+    <>
+      {mentions.map(({ start, end, count }, index) => (
+        <Fragment key={start}>
+          {description.slice(mentions[index - 1]?.end ?? 0, start)}
+          <span className="inline-flex items-baseline gap-1 rounded-md bg-accent-soft px-1 text-accent-dark">
+            <span className="sr-only">원본 </span>{description.slice(start, end)}
+            <span aria-hidden="true">→</span>
+            <span className="sr-only">변경 </span><strong>{scaleStitches(count, scale)}</strong>
+          </span>
+        </Fragment>
+      ))}
+      {description.slice(mentions.at(-1)?.end ?? 0)}
+    </>
+  )
 }
 
 function PatternSteps({ pattern, scale }: { pattern: Pattern; scale: number | null }) {
-  const counts = pattern.steps.map((_, index) => {
-    const count = pattern.stepStitchCounts?.[index] ?? null
-    return count == null || scale == null ? count : Math.max(1, Math.round(count * scale))
-  })
-
   return (
     <ol className="mt-4 list-none divide-y divide-line">
-      {pattern.steps.map((description, index) => (
-        <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
-          <span className="step-number" aria-hidden="true">{index + 1}</span>
-          <div className="min-w-0 pt-0.5">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
-              {counts[index] != null && (
-                <span className="text-xs font-bold text-accent">{counts[index].toLocaleString('ko-KR')}코</span>
-              )}
+      {pattern.steps.map((description, index) => {
+        const count = pattern.stepStitchCounts?.[index]
+        const mentions = pattern.stepStitchMentions?.[index]
+        return (
+          <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
+            <span className="step-number" aria-hidden="true">{index + 1}</span>
+            <div className="min-w-0 pt-0.5">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
+                {count != null && (
+                  <span className="text-xs font-bold text-accent">
+                    {count.toLocaleString('ko-KR')}{scale != null && ' → ' + scaleStitches(count, scale)}코
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
+                <StepDescription description={description} mentions={mentions} scale={scale} />
+              </p>
             </div>
-            <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-              {scale == null ? description : adjustedStepDescription(counts[index], counts[index - 1])}
-            </p>
-          </div>
-        </li>
-      ))}
+          </li>
+        )
+      })}
     </ol>
   )
 }
