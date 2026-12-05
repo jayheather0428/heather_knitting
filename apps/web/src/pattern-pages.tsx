@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern } from './patterns-api'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
@@ -8,6 +8,40 @@ import { PatternDetailSkeleton, PatternImage, PatternListSkeleton, PendingIndica
 
 export function PatternList() {
   const { data: patterns, error, isFetching, refetch } = usePatternList()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const searchInput = useRef<HTMLInputElement>(null)
+  const navigationType = useNavigationType()
+  const urlSearch = searchParams.get('q') ?? ''
+  const [search, setSearch] = useState(urlSearch)
+
+  useEffect(() => {
+    // Only external navigation should replace the text the user is typing.
+    if (navigationType !== 'REPLACE') setSearch(urlSearch)
+  }, [navigationType, urlSearch])
+
+  const terms = search.trim().normalize().toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean)
+  const matches = terms.length
+    ? patterns?.filter(({ title }) => {
+        const normalized = title.normalize().toLocaleLowerCase('ko-KR')
+        return terms.every((term) => normalized.includes(term))
+      })
+    : patterns
+  const detailNavState = terms.length > 0
+    ? { listSearch: new URLSearchParams({ q: search }).toString() }
+    : undefined
+
+  function updateSearch(value: string) {
+    setSearch(value)
+    const next = new URLSearchParams(searchParams)
+    if (value) next.set('q', value)
+    else next.delete('q')
+    setSearchParams(next, { replace: true, preventScrollReset: true })
+  }
+
+  function clearSearch() {
+    updateSearch('')
+    searchInput.current?.focus()
+  }
 
   return (
     <>
@@ -25,25 +59,45 @@ export function PatternList() {
       </header>
 
       <section aria-labelledby="all-patterns" className="mt-8 sm:mt-11">
-        <div className="mb-4 flex items-baseline gap-2.5 sm:mb-5">
-          <h2 id="all-patterns" className="text-xl font-extrabold tracking-[-.045em] sm:text-2xl">전체 도안</h2>
-          {patterns && <span className="text-sm font-bold tabular-nums text-accent">{patterns.length}개</span>}
+        <div className="mb-4 flex flex-col gap-3 sm:mb-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-baseline gap-2.5">
+            <h2 id="all-patterns" className="text-xl font-extrabold tracking-[-.045em] sm:text-2xl">
+              {terms.length ? '검색 결과' : '전체 도안'}
+            </h2>
+            {matches && <span aria-live="polite" className="text-sm font-bold tabular-nums text-accent">{matches.length}개</span>}
+          </div>
+          <div role="search" aria-label="도안 검색" className="pattern-search">
+            <span aria-hidden="true" className="pattern-search-icon" />
+            <input ref={searchInput} type="search" aria-label="도안 제목 검색" placeholder="도안 제목으로 검색" value={search}
+              onChange={(event) => updateSearch(event.target.value)} />
+            {search && <button type="button" aria-label="검색어 지우기" onClick={clearSearch}>지우기</button>}
+          </div>
         </div>
-        {!patterns ? (
+        {!matches ? (
           error && !isFetching
             ? <QueryError message={error.message} retry={() => void refetch()} />
             : <PatternListSkeleton />
-        ) : patterns.length === 0 ? (
+        ) : matches.length === 0 ? (
             <div className="state-panel">
               <span className="empty-icon" aria-hidden="true" />
-              <h3>등록된 도안이 없어요</h3>
-              <p>첫 도안을 등록하면 여기에 표시돼요.</p>
+              {patterns?.length ? (
+                <>
+                  <h3>검색 결과가 없어요</h3>
+                  <p>다른 단어로 검색해 보세요.</p>
+                  <button type="button" className="button button--secondary" onClick={clearSearch}>전체 도안 보기</button>
+                </>
+              ) : (
+                <>
+                  <h3>등록된 도안이 없어요</h3>
+                  <p>첫 도안을 등록하면 여기에 표시돼요.</p>
+                </>
+              )}
             </div>
           ) : (
             <ul className="pattern-grid">
-              {patterns.map((pattern) => (
+              {matches.map((pattern) => (
                 <li key={pattern.id}>
-                  <Link className="group flex h-full flex-col overflow-hidden rounded-[1.4rem] border border-line bg-paper motion-safe:transition-shadow hover:border-accent/35 hover:shadow-[0_10px_28px_#333b6510]" to={'/patterns/' + pattern.id}>
+                  <Link className="group flex h-full flex-col overflow-hidden rounded-[1.4rem] border border-line bg-paper motion-safe:transition-shadow hover:border-accent/35 hover:shadow-[0_10px_28px_#333b6510]" to={'/patterns/' + pattern.id} state={detailNavState}>
                     {pattern.coverPosition !== null ? (
                       <PatternImage className="aspect-3/2 w-full" src={imageUrl(pattern.id, pattern.coverPosition, pattern.revision)} alt="" />
                     ) : (
@@ -106,12 +160,14 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
 
 export function PatternDetail() {
   const { id = '' } = useParams()
+  const { state } = useLocation()
+  const listSearch = typeof state?.listSearch === 'string' ? state.listSearch : ''
   const { data: pattern, error, isFetching, refetch } = usePattern(id)
   const [showDelete, setShowDelete] = useState(false)
 
   return (
     <div className="mx-auto max-w-[61rem]">
-      <Link className="back-link" to="/">← 도안 목록</Link>
+      <Link className="back-link" to={{ pathname: '/', search: listSearch }}>← 도안 목록</Link>
       {!pattern ? (
         error && !isFetching
           ? <QueryError message={error.message} retry={() => void refetch()} />
