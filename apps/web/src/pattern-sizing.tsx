@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
+import { createPatternNumberPreview } from './pattern-numbers'
+import type { PatternNumberPreview } from './pattern-numbers'
 import type { Pattern } from './patterns-api'
 
 const CYC_GUIDE = 'https://craftyarncouncil.com/standards/yarn-weight-system'
@@ -59,7 +61,7 @@ function estimateGauge(hookSizeMm: number) {
 
 export function PatternSizing({ pattern, renderSteps }: {
   pattern: Pattern
-  renderSteps: (scale: number | null) => ReactNode
+  renderSteps: (preview: PatternNumberPreview | null) => ReactNode
 }) {
   const { hookSizeMm, baseStitchCount, gaugeStitchesPer10cm, stepTitles, stepStitchCounts } = pattern
   const options = stepStitchCounts?.flatMap((stitches, index) => stitches === null
@@ -80,8 +82,9 @@ export function PatternSizing({ pattern, renderSteps }: {
   const reference = !gaugeInput ? savedHookGauge ?? estimateGauge(Number(referenceHookInput)) : null
   const gauge = validGauge ? measuredGauge : reference?.midpoint
   const baseline = base != null && gauge ? base * 10 / gauge : null
-  const targetStitches = baseline != null && gauge && validTarget ? Math.max(1, Math.round(target * gauge / 10)) : null
-  const scale = base != null && targetStitches != null ? targetStitches / base : null
+  const nominalTarget = baseline != null && gauge && validTarget ? Math.max(1, Math.round(target * gauge / 10)) : null
+  const preview = base != null && nominalTarget != null ? createPatternNumberPreview(pattern, nominalTarget / base) : null
+  const targetStitches = base != null ? preview?.adjustCount(base) : undefined
 
   return (
     <>
@@ -148,6 +151,9 @@ export function PatternSizing({ pattern, renderSteps }: {
                 <p className="mt-1 text-xl font-extrabold tabular-nums">
                   {targetStitches == null ? '—' : targetStitches.toLocaleString('ko-KR') + '코'}
                 </p>
+                {targetStitches != null && targetStitches !== nominalTarget && (
+                  <p className="mt-1 text-xs">두 배 관계를 유지하도록 보정했어요.</p>
+                )}
               </div>
             </div>
             <p className="mt-3 text-xs leading-relaxed text-muted">
@@ -162,7 +168,7 @@ export function PatternSizing({ pattern, renderSteps }: {
           </>
         )}
       </details>
-      {renderSteps(scale)}
+      {renderSteps(preview)}
     </>
   )
 }

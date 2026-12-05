@@ -2,8 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern } from './patterns-api'
-import { adjustPatternRepeat, findPatternRepeats } from './pattern-repeats'
-import type { PatternRepeat } from './pattern-repeats'
+import type { PatternNumber, PatternNumberPreview } from './pattern-numbers'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
@@ -161,41 +160,37 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
   )
 }
 
-function StepDescription({ description, repeats, adjustRepeat }: {
-  description: string
-  repeats?: PatternRepeat[]
-  adjustRepeat: ((count: number) => number) | null
+const formatStepNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 3 })
+
+function StepText({ text, numbers, preview }: {
+  text: string
+  numbers?: PatternNumber[]
+  preview: PatternNumberPreview | null
 }) {
-  if (!adjustRepeat || !repeats?.length) return description
+  if (!preview || !numbers?.length) return text
   return (
     <>
-      {repeats.map(({ start, end, count }, index) => (
-        <Fragment key={start}>
-          {description.slice(repeats[index - 1]?.end ?? 0, start)}
+      {numbers.map((number, index) => (
+        <Fragment key={number.start}>
+          {text.slice(numbers[index - 1]?.end ?? 0, number.start)}
           <span className="inline-flex items-baseline gap-1 rounded-md bg-accent-soft px-1 text-accent-dark">
-            <span>(<span className="sr-only">원본 반복 수 </span>{description.slice(start, end)}</span>
+            <span>(<span className="sr-only">원본 </span>{text.slice(number.start, number.end)}</span>
             <span aria-hidden="true">→</span>
-            <span><span className="sr-only">변경 반복 수 </span><strong>{adjustRepeat(count).toLocaleString('ko-KR')}</strong>)</span>
+            <span><span className="sr-only">변경 </span><strong>{formatStepNumber.format(preview.adjustNumber(number))}</strong>)</span>
           </span>
         </Fragment>
       ))}
-      {description.slice(repeats.at(-1)?.end ?? 0)}
+      {text.slice(numbers.at(-1)?.end ?? 0)}
     </>
   )
 }
 
-function PatternSteps({ pattern, scale }: { pattern: Pattern; scale: number | null }) {
-  const repeats = scale == null ? [] : findPatternRepeats(pattern.steps, pattern.stitchGlossary)
-  const knownRepeats = new Set(repeats.flatMap((step) => step.map(({ count }) => count)))
-  const adjustRepeat = scale == null ? null : (count: number) => adjustPatternRepeat(count, scale, knownRepeats)
-
+function PatternSteps({ pattern, preview }: { pattern: Pattern; preview: PatternNumberPreview | null }) {
   return (
     <>
-      {adjustRepeat && (
+      {preview && (
         <p className="mt-4 rounded-2xl bg-field p-3.5 text-sm leading-relaxed text-muted sm:p-4" role="status">
-          {knownRepeats.size
-            ? '뜨개 기호와 묶음 앞에 원본 → 변경 반복 수를 표시했어요.'
-            : '단계에서 6X나 6(X,V,X)처럼 기호나 묶음 앞에 붙은 반복 수를 찾지 못했어요.'}
+          단계 제목과 설명의 숫자를 원본 → 변경 순서로 표시했어요. 변경값은 비례 계산한 참고값이에요.
         </p>
       )}
       <ol className="mt-4 list-none divide-y divide-line">
@@ -206,15 +201,17 @@ function PatternSteps({ pattern, scale }: { pattern: Pattern; scale: number | nu
               <span className="step-number" aria-hidden="true">{index + 1}</span>
               <div className="min-w-0 pt-0.5">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
+                  <h3 className="font-extrabold tracking-tight wrap-anywhere">
+                    <StepText text={pattern.stepTitles?.[index] ?? (index + 1) + '단계'} numbers={preview?.titles[index]} preview={preview} />
+                  </h3>
                   {count != null && (
                     <span className="text-xs font-bold text-accent">
-                      {count.toLocaleString('ko-KR')}코
+                      {count.toLocaleString('ko-KR')}{preview && ' → ' + preview.adjustCount(count).toLocaleString('ko-KR')}코
                     </span>
                   )}
                 </div>
                 <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-                  <StepDescription description={description} repeats={repeats[index]} adjustRepeat={adjustRepeat} />
+                  <StepText text={description} numbers={preview?.descriptions[index]} preview={preview} />
                 </p>
               </div>
             </li>
@@ -297,7 +294,7 @@ export function PatternDetail() {
               </div>
             )}
             <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern}
-              renderSteps={(scale) => <PatternSteps pattern={pattern} scale={scale} />} />
+              renderSteps={(preview) => <PatternSteps pattern={pattern} preview={preview} />} />
           </section>
         </article>
       )}
