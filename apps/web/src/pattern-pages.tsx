@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import libraryPhoto from './assets/knitting-library.webp'
-import type { Pattern, StitchCountMention } from './patterns-api'
+import type { Pattern } from './patterns-api'
+import { adjustPatternRepeat, findPatternRepeats } from './pattern-repeats'
+import type { PatternRepeat } from './pattern-repeats'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
@@ -159,55 +161,67 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
   )
 }
 
-function StepDescription({ description, mentions, adjustStitches }: {
+function StepDescription({ description, repeats, adjustRepeat }: {
   description: string
-  mentions?: StitchCountMention[]
-  adjustStitches: ((count: number) => number) | null
+  repeats?: PatternRepeat[]
+  adjustRepeat: ((count: number) => number) | null
 }) {
-  if (!adjustStitches || !mentions?.length) return description
+  if (!adjustRepeat || !repeats?.length) return description
   return (
     <>
-      {mentions.map(({ start, end, count }, index) => (
+      {repeats.map(({ start, end, count }, index) => (
         <Fragment key={start}>
-          {description.slice(mentions[index - 1]?.end ?? 0, start)}
+          {description.slice(repeats[index - 1]?.end ?? 0, start)}
           <span className="inline-flex items-baseline gap-1 rounded-md bg-accent-soft px-1 text-accent-dark">
-            <span className="sr-only">원본 </span>{description.slice(start, end)}
+            <span>(<span className="sr-only">원본 반복 수 </span>{description.slice(start, end)}</span>
             <span aria-hidden="true">→</span>
-            <span className="sr-only">변경 </span><strong>{adjustStitches(count).toLocaleString('ko-KR')}</strong>
+            <span><span className="sr-only">변경 반복 수 </span><strong>{adjustRepeat(count).toLocaleString('ko-KR')}</strong>)</span>
           </span>
         </Fragment>
       ))}
-      {description.slice(mentions.at(-1)?.end ?? 0)}
+      {description.slice(repeats.at(-1)?.end ?? 0)}
     </>
   )
 }
 
-function PatternSteps({ pattern, adjustStitches }: { pattern: Pattern; adjustStitches: ((count: number) => number) | null }) {
+function PatternSteps({ pattern, scale }: { pattern: Pattern; scale: number | null }) {
+  const repeats = scale == null ? [] : findPatternRepeats(pattern.steps, pattern.stitchGlossary)
+  const knownRepeats = new Set(repeats.flatMap((step) => step.map(({ count }) => count)))
+  const adjustRepeat = scale == null ? null : (count: number) => adjustPatternRepeat(count, scale, knownRepeats)
+
   return (
-    <ol className="mt-4 list-none divide-y divide-line">
-      {pattern.steps.map((description, index) => {
-        const count = pattern.stepStitchCounts?.[index]
-        const mentions = pattern.stepStitchMentions?.[index]
-        return (
-          <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
-            <span className="step-number" aria-hidden="true">{index + 1}</span>
-            <div className="min-w-0 pt-0.5">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
-                {count != null && (
-                  <span className="text-xs font-bold text-accent">
-                    {count.toLocaleString('ko-KR')}{adjustStitches && ' → ' + adjustStitches(count).toLocaleString('ko-KR')}코
-                  </span>
-                )}
+    <>
+      {adjustRepeat && (
+        <p className="mt-4 rounded-2xl bg-field p-3.5 text-sm leading-relaxed text-muted sm:p-4" role="status">
+          {knownRepeats.size
+            ? '뜨개 기호와 묶음 앞에 원본 → 변경 반복 수를 표시했어요.'
+            : '단계에서 6X나 6(X,V,X)처럼 기호나 묶음 앞에 붙은 반복 수를 찾지 못했어요.'}
+        </p>
+      )}
+      <ol className="mt-4 list-none divide-y divide-line">
+        {pattern.steps.map((description, index) => {
+          const count = pattern.stepStitchCounts?.[index]
+          return (
+            <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
+              <span className="step-number" aria-hidden="true">{index + 1}</span>
+              <div className="min-w-0 pt-0.5">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
+                  {count != null && (
+                    <span className="text-xs font-bold text-accent">
+                      {count.toLocaleString('ko-KR')}코
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
+                  <StepDescription description={description} repeats={repeats[index]} adjustRepeat={adjustRepeat} />
+                </p>
               </div>
-              <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-                <StepDescription description={description} mentions={mentions} adjustStitches={adjustStitches} />
-              </p>
-            </div>
-          </li>
-        )
-      })}
-    </ol>
+            </li>
+          )
+        })}
+      </ol>
+    </>
   )
 }
 
@@ -283,7 +297,7 @@ export function PatternDetail() {
               </div>
             )}
             <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern}
-              renderSteps={(adjustStitches) => <PatternSteps pattern={pattern} adjustStitches={adjustStitches} />} />
+              renderSteps={(scale) => <PatternSteps pattern={pattern} scale={scale} />} />
           </section>
         </article>
       )}

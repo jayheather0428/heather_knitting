@@ -59,7 +59,7 @@ function estimateGauge(hookSizeMm: number) {
 
 export function PatternSizing({ pattern, renderSteps }: {
   pattern: Pattern
-  renderSteps: (adjustStitches: ((count: number) => number) | null) => ReactNode
+  renderSteps: (scale: number | null) => ReactNode
 }) {
   const { hookSizeMm, baseStitchCount, gaugeStitchesPer10cm, stepTitles, stepStitchCounts } = pattern
   const options = stepStitchCounts?.flatMap((stitches, index) => stitches === null
@@ -80,20 +80,8 @@ export function PatternSizing({ pattern, renderSteps }: {
   const reference = !gaugeInput ? savedHookGauge ?? estimateGauge(Number(referenceHookInput)) : null
   const gauge = validGauge ? measuredGauge : reference?.midpoint
   const baseline = base != null && gauge ? base * 10 / gauge : null
-  const nominalTarget = baseline != null && gauge && validTarget ? Math.max(1, Math.round(target * gauge / 10)) : null
-  const scale = base != null && nominalTarget != null ? nominalTarget / base : null
-
-  const knownCounts = new Set(
-    (stepStitchCounts ?? []).filter((count) => count != null)
-      .concat(pattern.stepStitchMentions?.flatMap((mentions) => mentions.map(({ count }) => count)) ?? []),
-  )
-  const adjustStitches = scale == null ? null : (count: number) => {
-    // Round the smallest stated count in a doubling sequence, then scale its multiples exactly.
-    let unit = count
-    while (unit >= 2 && unit % 2 === 0 && knownCounts.has(unit / 2)) unit /= 2
-    return Math.max(1, Math.round(unit * scale)) * (count / unit)
-  }
-  const targetStitches = base != null && adjustStitches ? adjustStitches(base) : null
+  const targetStitches = baseline != null && gauge && validTarget ? Math.max(1, Math.round(target * gauge / 10)) : null
+  const scale = base != null && targetStitches != null ? targetStitches / base : null
 
   return (
     <>
@@ -156,13 +144,10 @@ export function PatternSizing({ pattern, renderSteps }: {
                 )}
               </div>
               <div className="rounded-2xl bg-accent-soft p-4 text-accent-dark">
-                <p className="text-sm font-bold">목표 길이에 필요한 코 수</p>
+                <p className="text-sm font-bold">목표 길이 기준 참고 코 수</p>
                 <p className="mt-1 text-xl font-extrabold tabular-nums">
                   {targetStitches == null ? '—' : targetStitches.toLocaleString('ko-KR') + '코'}
                 </p>
-                {targetStitches != null && targetStitches !== nominalTarget && (
-                  <p className="mt-1 text-xs">두 배 코 수 관계를 유지하도록 보정했어요.</p>
-                )}
               </div>
             </div>
             <p className="mt-3 text-xs leading-relaxed text-muted">
@@ -177,13 +162,7 @@ export function PatternSizing({ pattern, renderSteps }: {
           </>
         )}
       </details>
-      {scale != null && (
-        <p className="mt-4 rounded-2xl bg-field p-3.5 text-sm leading-relaxed text-muted sm:p-4" role="status">
-          목표 {formatLength.format(target)} cm 기준으로, 단계 설명에 원본 → 변경 코 수를 표시했어요.
-          원본에서 두 배인 코 수는 변경 후에도 두 배로 맞췄어요. 늘림·줄임 위치와 반복 순서는 도안 설명을 참고해 주세요.
-        </p>
-      )}
-      {renderSteps(adjustStitches)}
+      {renderSteps(scale)}
     </>
   )
 }
