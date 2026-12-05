@@ -31,6 +31,7 @@ export class PatternsService {
   async detail(id: string) {
     const { rows: [pattern] } = await this.database().query(`
       SELECT p.id, p.title, p.created_at AS "createdAt", p.xmin::text AS revision,
+        p.stitch_glossary AS "stitchGlossary",
         ARRAY(SELECT description FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS steps,
         ARRAY(SELECT COALESCE(title, position || '단계')
           FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS "stepTitles",
@@ -58,9 +59,10 @@ export class PatternsService {
     try {
       for (const image of images) paths.push(await this.storage.save(image))
       const result = await this.transaction(db, async (client) => {
-        const pattern = edit ? await this.update(client, draft.title, edit) : {
+        const pattern = edit ? await this.update(client, draft, edit) : {
           id: (await client.query<{ id: string }>(
-            'INSERT INTO public.knitting_patterns (title) VALUES ($1) RETURNING id', [draft.title],
+            'INSERT INTO public.knitting_patterns (title, stitch_glossary) VALUES ($1, $2) RETURNING id',
+            [draft.title, draft.stitchGlossary ?? null],
           )).rows[0].id,
           imageOffset: 0,
           removed: [],
@@ -104,7 +106,9 @@ export class PatternsService {
     return { id }
   }
 
-  private async update(client: PoolClient, title: string, { id, revision, retainedImages }: Edit) {
+  private async update(
+    client: PoolClient, { title, stitchGlossary }: Draft, { id, revision, retainedImages }: Edit,
+  ) {
     await this.lockPattern(client, id, revision)
     const { rows } = await client.query<{ position: number; blob_path: string }>(
       'SELECT position, blob_path FROM public.knitting_pattern_images WHERE pattern_id = $1 ORDER BY position',
@@ -115,7 +119,11 @@ export class PatternsService {
       throw new BadRequestException('이 도안에 없는 이미지가 포함되어 있습니다.')
     }
 
-    await client.query('UPDATE public.knitting_patterns SET title = $2 WHERE id = $1', [id, title])
+    await client.query(`
+      UPDATE public.knitting_patterns
+      SET title = $2, stitch_glossary = CASE WHEN $3 THEN $4 ELSE stitch_glossary END
+      WHERE id = $1
+    `, [id, title, stitchGlossary !== undefined, stitchGlossary ?? null])
     await client.query('DELETE FROM public.knitting_pattern_steps WHERE pattern_id = $1', [id])
     await client.query('DELETE FROM public.knitting_pattern_materials WHERE pattern_id = $1', [id])
     const { rows: removed } = await client.query<{ blob_path: string }>(`

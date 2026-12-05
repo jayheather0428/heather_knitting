@@ -29,15 +29,17 @@ function parsePayload(value: unknown) {
   return record(parsed)
 }
 
-function parseDraft({ title, steps, materials }: Record<string, unknown>) {
+function parseDraft({ title, steps, materials, stitchGlossary }: Record<string, unknown>) {
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > 30) {
     throw new BadRequestException('설명은 1~30단계까지 등록할 수 있습니다.')
   }
   if (!Array.isArray(materials) || materials.length > 30) {
     throw new BadRequestException('준비물은 30개까지 등록할 수 있습니다.')
   }
+  const glossary = typeof stitchGlossary === 'string' ? stitchGlossary.trim() || null : stitchGlossary
   return {
     title: text(title, '제목', 120),
+    stitchGlossary: glossary == null ? glossary : text(glossary, '뜨개 기호·용어', 4000),
     steps: steps.map((step) => {
       if (typeof step === 'string') {
         return { title: null, description: text(step, '단계 설명', 2000) }

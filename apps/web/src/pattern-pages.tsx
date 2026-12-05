@@ -1,29 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import libraryPhoto from './assets/knitting-library.webp'
-import type { Pattern, PatternSummary } from './patterns-api'
-import { formatDate, imageUrl, matchRevision, patternPath, request } from './patterns-api'
-
-type LoadState<T> = { path: string; value: T } | { path: string; error: string } | null
-
-export function usePatterns<T>(path: string) {
-  const [state, setState] = useState<LoadState<T>>(null)
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    request<T>(path, { signal: controller.signal }).then(
-      (value) => { if (!controller.signal.aborted) setState({ path, value }) },
-      (error: Error) => { if (!controller.signal.aborted) setState({ path, error: error.message }) },
-    )
-    return () => controller.abort()
-  }, [path, attempt])
-
-  return {
-    state: state?.path === path ? state : null,
-    retry: () => { setState(null); setAttempt((value) => value + 1) },
-  }
-}
+import type { Pattern } from './patterns-api'
+import { formatDate, imageUrl, patternPath } from './patterns-api'
+import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
 
 export function LoadMessage({ error, retry }: { error?: string; retry: () => void }) {
   return (
@@ -35,8 +15,7 @@ export function LoadMessage({ error, retry }: { error?: string; retry: () => voi
 }
 
 export function PatternList() {
-  const { state, retry } = usePatterns<PatternSummary[]>('')
-  const patterns = state && 'value' in state ? state.value : null
+  const { data: patterns, error, isFetching, refetch } = usePatternList()
 
   return (
     <>
@@ -58,7 +37,7 @@ export function PatternList() {
           <h2 id="all-patterns" className="text-xl font-extrabold tracking-[-.045em] sm:text-2xl">전체 도안</h2>
           {patterns && <span className="text-sm font-bold tabular-nums text-accent">{patterns.length}개</span>}
         </div>
-        {!patterns ? <LoadMessage error={state && 'error' in state ? state.error : undefined} retry={retry} /> :
+        {!patterns ? <LoadMessage error={isFetching ? undefined : error?.message} retry={() => void refetch()} /> :
           patterns.length === 0 ? (
             <div className="state-panel">
               <span className="empty-icon" aria-hidden="true" />
@@ -95,8 +74,8 @@ export function PatternList() {
 function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () => void }) {
   const navigate = useNavigate()
   const dialog = useRef<HTMLDialogElement>(null)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
+  const deletion = useDeletePattern()
+  const pending = deletion.isPending
 
   useEffect(() => {
     const element = dialog.current
@@ -105,15 +84,8 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
   }, [])
 
   async function remove() {
-    setError('')
-    setPending(true)
-    try {
-      await request(patternPath(pattern.id), { method: 'DELETE', headers: matchRevision(pattern.revision) })
-      navigate('/', { replace: true })
-    } catch (error) {
-      setError(error instanceof Error ? error.message : '도안을 삭제할 수 없습니다.')
-      setPending(false)
-    }
+    const result = await deletion.mutateAsync(pattern).catch(() => null)
+    if (result) navigate('/', { replace: true })
   }
 
   return (
@@ -124,7 +96,7 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
       <p id="delete-pattern-message" className="mt-3 text-sm leading-relaxed text-muted wrap-anywhere">
         ‘{pattern.title}’의 단계, 준비물, 이미지가 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.
       </p>
-      {error && <p role="alert" className="mt-3 text-sm text-error">{error}</p>}
+      {deletion.error && <p role="alert" className="mt-3 text-sm text-error">{deletion.error.message}</p>}
       <div className="mt-6 flex justify-end gap-2">
         <button type="button" className="button button--quiet" autoFocus disabled={pending} onClick={close}>취소</button>
         <button type="button" className="button button--danger" disabled={pending} onClick={remove}>
@@ -137,14 +109,13 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
 
 export function PatternDetail() {
   const { id = '' } = useParams()
-  const { state, retry } = usePatterns<Pattern>(patternPath(id))
+  const { data: pattern, error, isFetching, refetch } = usePattern(id)
   const [showDelete, setShowDelete] = useState(false)
-  const pattern = state && 'value' in state ? state.value : null
 
   return (
     <div className="mx-auto max-w-[61rem]">
       <Link className="back-link" to="/">← 도안 목록</Link>
-      {!pattern ? <LoadMessage error={state && 'error' in state ? state.error : undefined} retry={retry} /> : (
+      {!pattern ? <LoadMessage error={isFetching ? undefined : error?.message} retry={() => void refetch()} /> : (
         <article>
           <header className="page-heading flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
@@ -178,6 +149,14 @@ export function PatternDetail() {
                 <h2>단계별 설명</h2>
                 <span className="text-xs font-bold text-accent">{pattern.steps.length}단계</span>
               </div>
+              {pattern.stitchGlossary && (
+                <div className="mt-4 rounded-2xl bg-field p-4">
+                  <h3 className="text-sm font-extrabold">뜨개 기호·용어</h3>
+                  <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-muted wrap-anywhere">
+                    {pattern.stitchGlossary}
+                  </p>
+                </div>
+              )}
               <ol className="mt-4 list-none divide-y divide-line">
                 {pattern.steps.map((description, index) => (
                   <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">

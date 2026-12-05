@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { Pattern } from './patterns-api'
-import { imageUrl, matchRevision, patternPath, request } from './patterns-api'
-import { LoadMessage, usePatterns } from './pattern-pages'
+import { imageUrl, patternPath } from './patterns-api'
+import { usePattern, useSavePattern } from './pattern-queries'
+import { LoadMessage } from './pattern-pages'
 
 type Step = { key: number; title: string; description: string }
 type MaterialRow = { key: number; name: string; details: string }
@@ -30,24 +31,27 @@ function PhotoPreview({ photo, remove }: { photo: Photo; remove: () => void }) {
 
 export function PatternEdit() {
   const { id = '' } = useParams()
-  const { state, retry } = usePatterns<Pattern>(patternPath(id))
-  if (state && 'value' in state) return <PatternForm key={id} pattern={state.value} />
+  const { data, error, isFetching, isFetchedAfterMount, refetch } = usePattern(id)
+  if (data && isFetchedAfterMount) return <PatternForm key={id} initialPattern={data} />
 
   return (
     <div className="mx-auto max-w-3xl">
       <Link className="back-link" to={'/patterns' + patternPath(id)}>← 도안 상세</Link>
-      <LoadMessage error={state && 'error' in state ? state.error : undefined} retry={retry} />
+      <LoadMessage error={isFetching ? undefined : error?.message} retry={() => void refetch()} />
     </div>
   )
 }
 
-export function PatternForm({ pattern }: { pattern?: Pattern }) {
+export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
+  const [pattern] = useState(initialPattern)
+  const saving = useSavePattern()
   const navigate = useNavigate()
   const formId = useId()
   const stepCount = Math.max(1, pattern?.steps.length ?? 0)
   const sequence = useRef(stepCount + (pattern?.materials.length ?? 0))
   const sending = useRef(false)
   const [title, setTitle] = useState(pattern?.title ?? '')
+  const [stitchGlossary, setStitchGlossary] = useState(pattern?.stitchGlossary ?? '')
   const [steps, setSteps] = useState<Step[]>(() => pattern?.steps.length
     ? pattern.steps.map((description, key) => ({ key, description, title: pattern.stepTitles?.[key] ?? (key + 1) + '단계' }))
     : [{ key: 0, title: '', description: '' }])
@@ -58,7 +62,7 @@ export function PatternForm({ pattern }: { pattern?: Pattern }) {
   const back = pattern ? '/patterns' + patternPath(pattern.id) : '/'
   const [uploadError, setUploadError] = useState('')
   const [error, setError] = useState('')
-  const [pending, setPending] = useState(false)
+  const pending = saving.isPending
 
   function addPhotos(event: ChangeEvent<HTMLInputElement>) {
     const chosen = Array.from(event.currentTarget.files ?? [])
@@ -89,25 +93,22 @@ export function PatternForm({ pattern }: { pattern?: Pattern }) {
     }
     sending.current = true
     setError('')
-    setPending(true)
     try {
       const body = new FormData()
       body.set('pattern', JSON.stringify({
         title: title.trim(),
+        stitchGlossary: stitchGlossary.trim() || null,
         steps: steps.map((step) => ({ title: step.title.trim(), description: step.description.trim() })),
         materials: materials.map(({ name, details }) => ({ name: name.trim(), details: details.trim() || null })),
         retainedImages,
       }))
       for (const { file } of photos) body.append('images', file)
-      const { id } = pattern
-        ? await request<{ id: string }>(patternPath(pattern.id), { method: 'PUT', body, headers: matchRevision(pattern.revision) })
-        : await request<{ id: string }>('', { method: 'POST', body })
+      const { id } = await saving.mutateAsync({ body, pattern })
       navigate('/patterns/' + id, { replace: true })
     } catch (error) {
       setError(error instanceof Error ? error.message : '도안을 저장할 수 없습니다.')
     } finally {
       sending.current = false
-      setPending(false)
     }
   }
 
@@ -125,6 +126,16 @@ export function PatternForm({ pattern }: { pattern?: Pattern }) {
             <label className="field-title" htmlFor={formId + '-title'}>도안 제목</label>
             <input id={formId + '-title'} placeholder="예: 데일리 머플러" value={title} required maxLength={120}
               onChange={(event) => setTitle(event.target.value)} />
+          </section>
+
+          <section className="form-section">
+            <div className="flex items-baseline gap-2">
+              <label className="field-title" htmlFor={formId + '-stitch-glossary'}>뜨개 기호·용어</label>
+              <span className="text-xs font-medium text-muted">선택</span>
+            </div>
+            <textarea id={formId + '-stitch-glossary'} rows={4} maxLength={4000} value={stitchGlossary}
+              placeholder="예: X=짧은뜨기 · V=늘리기(한 코에 2코) · A=줄이기(2코 모아뜨기)"
+              onChange={(event) => setStitchGlossary(event.target.value)} />
           </section>
 
           <section className="form-section">
