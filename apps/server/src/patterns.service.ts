@@ -28,6 +28,8 @@ export class PatternsService {
     const { rows: [pattern] } = await this.database().query(`
       SELECT p.id, p.title, p.created_at AS "createdAt",
         ARRAY(SELECT description FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS steps,
+        ARRAY(SELECT COALESCE(title, position || '단계')
+          FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS "stepTitles",
         COALESCE((SELECT json_agg(json_build_object('name', name, 'details', details) ORDER BY position)
           FROM public.knitting_pattern_materials WHERE pattern_id = p.id), '[]') AS materials,
         ARRAY(SELECT position FROM public.knitting_pattern_images WHERE pattern_id = p.id ORDER BY position) AS images
@@ -57,9 +59,9 @@ export class PatternsService {
         WITH pattern AS (
           INSERT INTO public.knitting_patterns (title) VALUES ($1) RETURNING id
         ), steps AS (
-          INSERT INTO public.knitting_pattern_steps (pattern_id, position, description)
-          SELECT id, position, description FROM pattern
-          CROSS JOIN unnest($2::text[]) WITH ORDINALITY AS item(description, position)
+          INSERT INTO public.knitting_pattern_steps (pattern_id, position, title, description)
+          SELECT id, position, item->>'title', item->>'description' FROM pattern
+          CROSS JOIN jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, position)
         ), materials AS (
           INSERT INTO public.knitting_pattern_materials (pattern_id, position, name, details)
           SELECT id, position, item->>'name', item->>'details' FROM pattern
@@ -70,7 +72,7 @@ export class PatternsService {
           CROSS JOIN unnest($4::text[]) WITH ORDINALITY AS item(path, position)
         )
         SELECT id FROM pattern
-      `, [draft.title, draft.steps, JSON.stringify(draft.materials), paths])
+      `, [draft.title, JSON.stringify(draft.steps), JSON.stringify(draft.materials), paths])
       return pattern
     } catch (error) {
       if (paths.length > 0) {

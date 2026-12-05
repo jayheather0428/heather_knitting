@@ -3,7 +3,7 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { request } from './patterns-api'
 
-type Step = { key: number; description: string }
+type Step = { key: number; title: string; description: string }
 type MaterialRow = { key: number; name: string; details: string }
 type Photo = { key: number; file: File }
 const MAX_IMAGES = 8
@@ -32,7 +32,7 @@ export function PatternForm() {
   const sequence = useRef(1)
   const sending = useRef(false)
   const [title, setTitle] = useState('')
-  const [steps, setSteps] = useState<Step[]>([{ key: 0, description: '' }])
+  const [steps, setSteps] = useState<Step[]>([{ key: 0, title: '', description: '' }])
   const [materials, setMaterials] = useState<MaterialRow[]>([])
   const [photos, setPhotos] = useState<Photo[]>([])
   const [uploadError, setUploadError] = useState('')
@@ -55,11 +55,15 @@ export function PatternForm() {
     setPhotos([...photos, ...chosen.map((file) => ({ key: sequence.current++, file }))])
   }
 
+  function updateStep(key: number, field: 'title' | 'description', value: string) {
+    setSteps((previous) => previous.map((step) => step.key === key ? { ...step, [field]: value } : step))
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (sending.current) return
-    if (!title.trim() || steps.some(({ description }) => !description.trim()) || materials.some(({ name }) => !name.trim())) {
-      setError('제목과 단계별 설명, 추가한 준비물의 이름을 입력해 주세요.')
+    if (!title.trim() || steps.some((step) => !step.title.trim() || !step.description.trim()) || materials.some(({ name }) => !name.trim())) {
+      setError('도안 제목, 각 단계의 제목과 설명, 추가한 준비물의 이름을 입력해 주세요.')
       return
     }
     sending.current = true
@@ -69,7 +73,7 @@ export function PatternForm() {
       const body = new FormData()
       body.set('pattern', JSON.stringify({
         title: title.trim(),
-        steps: steps.map(({ description }) => description.trim()),
+        steps: steps.map((step) => ({ title: step.title.trim(), description: step.description.trim() })),
         materials: materials.map(({ name, details }) => ({ name: name.trim(), details: details.trim() || null })),
       }))
       for (const { file } of photos) body.append('images', file)
@@ -97,17 +101,25 @@ export function PatternForm() {
             <div className="flex items-center justify-between gap-3">
               <h2>단계별 설명</h2>
               <button type="button" className="button button--secondary" disabled={steps.length >= 30}
-                onClick={() => setSteps([...steps, { key: sequence.current++, description: '' }])}>+ 단계 추가</button>
+                onClick={() => setSteps([...steps, { key: sequence.current++, title: '', description: '' }])}>+ 단계 추가</button>
             </div>
             {steps.map((step, index) => (
               <div className="mt-4" key={step.key}>
                 <div className="flex items-center justify-between">
-                  <label htmlFor={formId + '-step-' + step.key}>{index + 1}단계</label>
+                  <p className="text-sm font-semibold text-leaf">{index + 1}단계</p>
                   {steps.length > 1 && <button type="button" className="text-button" aria-label={(index + 1) + '단계 제거'}
                     onClick={() => setSteps(steps.filter(({ key }) => key !== step.key))}>제거</button>}
                 </div>
-                <textarea id={formId + '-step-' + step.key} rows={3} maxLength={2000} required value={step.description}
-                  onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, description: event.target.value } : item))} />
+                <label className="mt-3 block">
+                  제목
+                  <input required maxLength={120} value={step.title}
+                    aria-label={(index + 1) + '단계 제목'} onChange={(event) => updateStep(step.key, 'title', event.target.value)} />
+                </label>
+                <label className="mt-3 block">
+                  설명
+                  <textarea rows={3} maxLength={2000} required value={step.description}
+                    aria-label={(index + 1) + '단계 설명'} onChange={(event) => updateStep(step.key, 'description', event.target.value)} />
+                </label>
               </div>
             ))}
           </section>

@@ -10,6 +10,7 @@ export type Material = { name: string; details: string | null }
 
 export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt'> & {
   steps: string[]
+  stepTitles?: string[]
   materials: Material[]
   images: number[]
 }

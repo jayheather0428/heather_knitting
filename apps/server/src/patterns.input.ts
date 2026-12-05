@@ -35,7 +35,16 @@ export function parsePattern(value: unknown) {
   }
   return {
     title: text(title, '제목', 120),
-    steps: steps.map((step) => text(step, '단계 설명', 2000)),
+    steps: steps.map((step) => {
+      if (typeof step === 'string') {
+        return { title: null, description: text(step, '단계 설명', 2000) }
+      }
+      const { title, description } = record(step)
+      return {
+        title: text(title, '단계 제목', 120),
+        description: text(description, '단계 설명', 2000),
+      }
+    }),
     materials: materials.map((material) => {
       const { name, details } = record(material)
       return {

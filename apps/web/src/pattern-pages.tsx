@@ -104,7 +104,12 @@ export function PatternDetail() {
             <section className="detail-section">
               <h2>단계별 설명</h2>
               <ol className="mt-4 list-decimal divide-y divide-line pl-6 [&_li]:py-3 [&_li]:pl-1 [&_li]:leading-relaxed [&_li]:whitespace-pre-wrap [&_li]:wrap-anywhere [&_li]:marker:font-semibold [&_li]:marker:text-leaf">
-                {pattern.steps.map((step, index) => <li key={index}>{step}</li>)}
+                {pattern.steps.map((description, index) => (
+                  <li key={index}>
+                    <h3 className="font-semibold">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
+                    <p className="mt-1 text-muted">{description}</p>
+                  </li>
+                ))}
               </ol>
             </section>
             <section className="detail-section">
