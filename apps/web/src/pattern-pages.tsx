@@ -159,6 +159,42 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
   )
 }
 
+function adjustedStepDescription(count: number | null, previous: number | null | undefined) {
+  if (count == null) return '이 단계는 기준 코 수를 찾을 수 없어 조정값을 표시할 수 없어요.'
+  const finish = '이 단계가 끝났을 때 ' + count.toLocaleString('ko-KR') + '코가 되도록 맞춰요.'
+  if (previous == null || previous === count) return finish
+  const difference = Math.abs(count - previous).toLocaleString('ko-KR')
+  return finish + ' 같은 편물을 이어 뜬다면 앞 단계보다 ' + difference + '코 ' + (count > previous ? '늘려요.' : '줄여요.')
+}
+
+function PatternSteps({ pattern, scale }: { pattern: Pattern; scale: number | null }) {
+  const counts = pattern.steps.map((_, index) => {
+    const count = pattern.stepStitchCounts?.[index] ?? null
+    return count == null || scale == null ? count : Math.max(1, Math.round(count * scale))
+  })
+
+  return (
+    <ol className="mt-4 list-none divide-y divide-line">
+      {pattern.steps.map((description, index) => (
+        <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
+          <span className="step-number" aria-hidden="true">{index + 1}</span>
+          <div className="min-w-0 pt-0.5">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
+              {counts[index] != null && (
+                <span className="text-xs font-bold text-accent">{counts[index].toLocaleString('ko-KR')}코</span>
+              )}
+            </div>
+            <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
+              {scale == null ? description : adjustedStepDescription(counts[index], counts[index - 1])}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 export function PatternDetail() {
   const { id = '' } = useParams()
   const { state } = useLocation()
@@ -202,7 +238,6 @@ export function PatternDetail() {
               </ul>
             )}
           </section>
-          <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern} />
           {pattern.images.length > 0 && (
             <section className="detail-section" aria-labelledby="pattern-images">
               <h2 id="pattern-images">도안 이미지</h2>
@@ -231,22 +266,8 @@ export function PatternDetail() {
                 </p>
               </div>
             )}
-            <ol className="mt-4 list-none divide-y divide-line">
-              {pattern.steps.map((description, index) => (
-                <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
-                  <span className="step-number" aria-hidden="true">{index + 1}</span>
-                  <div className="min-w-0 pt-0.5">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
-                    {pattern.stepStitchCounts?.[index] != null && (
-                      <span className="text-xs font-bold text-accent">{pattern.stepStitchCounts[index]}코</span>
-                    )}
-                  </div>
-                    <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">{description}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern}
+              renderSteps={(scale) => <PatternSteps pattern={pattern} scale={scale} />} />
           </section>
         </article>
       )}

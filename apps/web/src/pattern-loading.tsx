@@ -53,18 +53,6 @@ export function PatternDetailSkeleton() {
         <Bar className="h-4 w-28" />
       </div>
       <div className="detail-section mb-4 sm:mb-5">
-        <Bar className="h-6 w-24" />
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <Bar className="h-12" />
-          <Bar className="h-12" />
-          <Bar className="h-12" />
-        </div>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          <Bar className="h-18" />
-          <Bar className="h-18" />
-        </div>
-      </div>
-      <div className="detail-section mb-4 sm:mb-5">
         <Bar className="h-6 w-28" />
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Bar className="aspect-4/3" />
