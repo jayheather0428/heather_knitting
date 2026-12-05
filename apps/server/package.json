@@ -2,7 +2,7 @@
   "name": "@heather-knitting/server",
   "version": "0.0.0",
   "private": true,
-  "type": "commonjs",
+  "type": "module",
   "scripts": {
     "dev": "nest start --watch --path tsconfig.json",
     "build": "tsc",
