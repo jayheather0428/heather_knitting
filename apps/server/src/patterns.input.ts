@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common'
 import { fileTypeFromBuffer } from 'file-type'
+import { extractStepStitchCount } from './pattern-stitch-count.js'
 
 export const MAX_IMAGES = 8
 export const MAX_IMAGE_BYTES = 4_000_000
@@ -29,7 +30,18 @@ function parsePayload(value: unknown) {
   return record(parsed)
 }
 
-function parseDraft({ title, steps, materials, stitchGlossary }: Record<string, unknown>) {
+function sizingNumber(value: unknown, field: string, min: number, max: number, decimals: number) {
+  if (typeof value !== 'number' || !Number.isFinite(value) ||
+      value < min || value > max || Number(value.toFixed(decimals)) !== value) {
+    throw new BadRequestException(field + ' 항목을 ' + min + '~' + max + ' 범위에서 ' +
+      (decimals ? '소수점 둘째 자리까지' : '정수로') + ' 입력해 주세요.')
+  }
+  return value
+}
+
+function parseDraft({
+  title, steps, materials, stitchGlossary, hookSizeMm, gaugeStitchesPer10cm,
+}: Record<string, unknown>, requireHook: boolean) {
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > 30) {
     throw new BadRequestException('설명은 1~30단계까지 등록할 수 있습니다.')
   }
@@ -37,19 +49,24 @@ function parseDraft({ title, steps, materials, stitchGlossary }: Record<string, 
     throw new BadRequestException('준비물은 30개까지 등록할 수 있습니다.')
   }
   const glossary = typeof stitchGlossary === 'string' ? stitchGlossary.trim() || null : stitchGlossary
+  const parsedSteps = steps.map((step) => {
+    const fields = typeof step === 'string' ? { title: null, description: step } : record(step)
+    const description = text(fields.description, '단계 설명', 2000)
+    return {
+      title: typeof step === 'string' ? null : text(fields.title, '단계 제목', 120),
+      description,
+      stitchCount: extractStepStitchCount(description),
+    }
+  })
   return {
     title: text(title, '제목', 120),
     stitchGlossary: glossary == null ? glossary : text(glossary, '뜨개 기호·용어', 4000),
-    steps: steps.map((step) => {
-      if (typeof step === 'string') {
-        return { title: null, description: text(step, '단계 설명', 2000) }
-      }
-      const { title, description } = record(step)
-      return {
-        title: text(title, '단계 제목', 120),
-        description: text(description, '단계 설명', 2000),
-      }
-    }),
+    hookSizeMm: !requireHook && hookSizeMm === undefined
+      ? undefined : sizingNumber(hookSizeMm, '코바늘 굵기(mm)', 0.5, 30, 2),
+    baseStitchCount: parsedSteps.find(({ stitchCount }) => stitchCount !== null)?.stitchCount ?? null,
+    gaugeStitchesPer10cm: gaugeStitchesPer10cm == null
+      ? gaugeStitchesPer10cm : sizingNumber(gaugeStitchesPer10cm, '실측 게이지', 1, 200, 2),
+    steps: parsedSteps,
     materials: materials.map((material) => {
       const { name, details } = record(material)
       return {
@@ -61,7 +78,7 @@ function parseDraft({ title, steps, materials, stitchGlossary }: Record<string, 
 }
 
 export function parsePattern(value: unknown) {
-  return parseDraft(parsePayload(value))
+  return parseDraft(parsePayload(value), true)
 }
 
 export function parsePatternEdit(value: unknown, newImageCount: number) {
@@ -75,7 +92,7 @@ export function parsePatternEdit(value: unknown, newImageCount: number) {
   if (retainedImages.length + newImageCount > MAX_IMAGES) {
     throw new BadRequestException('이미지는 최대 8장까지 등록할 수 있습니다.')
   }
-  return { draft: parseDraft(payload), retainedImages: retainedImages as number[] }
+  return { draft: parseDraft(payload, false), retainedImages: retainedImages as number[] }
 }
 
 export async function validateImages(files: Express.Multer.File[]) {

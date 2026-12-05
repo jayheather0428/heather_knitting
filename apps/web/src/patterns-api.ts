@@ -14,8 +14,12 @@ export type Material = { name: string; details: string | null }
 
 export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt' | 'revision'> & {
   stitchGlossary: string | null
+  hookSizeMm: number | null
+  baseStitchCount: number | null
+  gaugeStitchesPer10cm: number | null
   steps: string[]
   stepTitles?: string[]
+  stepStitchCounts?: (number | null)[]
   materials: Material[]
   images: number[]
 }

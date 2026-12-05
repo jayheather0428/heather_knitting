@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearch
 import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern } from './patterns-api'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
+import { PatternSizing } from './pattern-sizing'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
 import { PatternDetailSkeleton, PatternImage, PatternListSkeleton, PendingIndicator, QueryError } from './pattern-loading'
 
@@ -173,8 +174,8 @@ export function PatternDetail() {
           ? <QueryError message={error.message} retry={() => void refetch()} />
           : <PatternDetailSkeleton />
       ) : (
-        <article>
-          <header className="page-heading flex flex-wrap items-end justify-between gap-4">
+        <article className="grid gap-4 sm:gap-5">
+          <header className="page-heading mb-0 flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
               <h1>{pattern.title}</h1>
               <time dateTime={pattern.createdAt}>{formatDate(pattern.createdAt)}</time>
@@ -185,8 +186,25 @@ export function PatternDetail() {
             </div>
           </header>
           {showDelete && <DeletePatternDialog pattern={pattern} close={() => setShowDelete(false)} />}
+          <section className="detail-section">
+            <h2>준비물</h2>
+            <p className="mt-3 text-sm text-muted">
+              코바늘 {pattern.hookSizeMm == null ? '굵기 미등록' : <strong className="font-bold text-ink">{pattern.hookSizeMm} mm</strong>}
+            </p>
+            {pattern.materials.length > 0 && (
+              <ul className="mt-4 divide-y divide-line">
+                {pattern.materials.map(({ name, details }, index) => (
+                  <li key={index} className="grid gap-1 py-3 wrap-anywhere first:pt-1 last:pb-0">
+                    <strong className="text-sm font-bold">{name}</strong>
+                    {details && <span className="text-sm text-muted">{details}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern} />
           {pattern.images.length > 0 && (
-            <section className="detail-section mb-4 sm:mb-5" aria-labelledby="pattern-images">
+            <section className="detail-section" aria-labelledby="pattern-images">
               <h2 id="pattern-images">도안 이미지</h2>
               <ul className={pattern.images.length > 1 ? 'mt-4 grid gap-3 sm:grid-cols-2' : 'mt-4 grid gap-3'}>
                 {pattern.images.map((position, index) => (
@@ -200,46 +218,36 @@ export function PatternDetail() {
               </ul>
             </section>
           )}
-          <div className="pattern-detail-columns">
-            <section className="detail-section">
-              <div className="flex items-baseline gap-2.5">
-                <h2>단계별 설명</h2>
-                <span className="text-xs font-bold text-accent">{pattern.steps.length}단계</span>
+          <section className="detail-section">
+            <div className="flex items-baseline gap-2.5">
+              <h2>단계별 설명</h2>
+              <span className="text-xs font-bold text-accent">{pattern.steps.length}단계</span>
+            </div>
+            {pattern.stitchGlossary && (
+              <div className="mt-4 rounded-2xl bg-field p-4">
+                <h3 className="text-sm font-extrabold">뜨개 기호·용어</h3>
+                <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-muted wrap-anywhere">
+                  {pattern.stitchGlossary}
+                </p>
               </div>
-              {pattern.stitchGlossary && (
-                <div className="mt-4 rounded-2xl bg-field p-4">
-                  <h3 className="text-sm font-extrabold">뜨개 기호·용어</h3>
-                  <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-muted wrap-anywhere">
-                    {pattern.stitchGlossary}
-                  </p>
-                </div>
-              )}
-              <ol className="mt-4 list-none divide-y divide-line">
-                {pattern.steps.map((description, index) => (
-                  <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
-                    <span className="step-number" aria-hidden="true">{index + 1}</span>
-                    <div className="min-w-0 pt-0.5">
-                      <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
-                      <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">{description}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
-            <section className="detail-section">
-              <h2>준비물</h2>
-              {pattern.materials.length ? (
-                <ul className="mt-4 divide-y divide-line">
-                  {pattern.materials.map(({ name, details }, index) => (
-                    <li key={index} className="grid gap-1 py-3 wrap-anywhere first:pt-1 last:pb-0">
-                      <strong className="text-sm font-bold">{name}</strong>
-                      {details && <span className="text-sm text-muted">{details}</span>}
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="mt-3 text-sm text-muted">등록된 준비물이 없습니다.</p>}
-            </section>
-          </div>
+            )}
+            <ol className="mt-4 list-none divide-y divide-line">
+              {pattern.steps.map((description, index) => (
+                <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
+                  <span className="step-number" aria-hidden="true">{index + 1}</span>
+                  <div className="min-w-0 pt-0.5">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <h3 className="font-extrabold tracking-tight wrap-anywhere">{pattern.stepTitles?.[index] ?? (index + 1) + '단계'}</h3>
+                    {pattern.stepStitchCounts?.[index] != null && (
+                      <span className="text-xs font-bold text-accent">{pattern.stepStitchCounts[index]}코</span>
+                    )}
+                  </div>
+                    <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">{description}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
         </article>
       )}
     </div>

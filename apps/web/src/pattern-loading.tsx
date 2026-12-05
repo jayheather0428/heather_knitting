@@ -48,6 +48,22 @@ export function PatternDetailSkeleton() {
           <Bar className="h-11 w-16" />
         </div>
       </div>
+      <div className="detail-section mb-4 space-y-3 sm:mb-5">
+        <Bar className="h-6 w-20" />
+        <Bar className="h-4 w-28" />
+      </div>
+      <div className="detail-section mb-4 sm:mb-5">
+        <Bar className="h-6 w-24" />
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Bar className="h-12" />
+          <Bar className="h-12" />
+          <Bar className="h-12" />
+        </div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          <Bar className="h-18" />
+          <Bar className="h-18" />
+        </div>
+      </div>
       <div className="detail-section mb-4 sm:mb-5">
         <Bar className="h-6 w-28" />
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -55,17 +71,11 @@ export function PatternDetailSkeleton() {
           <Bar className="hidden aspect-4/3 sm:block" />
         </div>
       </div>
-      <div className="pattern-detail-columns">
-        <div className="detail-section">
-          <Bar className="h-6 w-32" />
-          <div className="mt-4 space-y-3">
-            <Bar className="h-5 w-1/2" />
-            <Bar className="h-4 w-5/6" />
-            <Bar className="h-4 w-2/3" />
-          </div>
-        </div>
-        <div className="detail-section space-y-3">
-          <Bar className="h-6 w-20" />
+      <div className="detail-section">
+        <Bar className="h-6 w-32" />
+        <div className="mt-4 space-y-3">
+          <Bar className="h-5 w-1/2" />
+          <Bar className="h-4 w-5/6" />
           <Bar className="h-4 w-2/3" />
         </div>
       </div>
@@ -79,6 +89,13 @@ export function PatternEditSkeleton() {
       <header className="page-heading"><h1>도안 수정</h1></header>
       <LoadingLayout label="수정할 도안을 불러오는 중입니다.">
         <div className="grid gap-4 sm:gap-5">
+          <div className="form-section space-y-3">
+            <div className="flex items-center justify-between">
+              <Bar className="h-6 w-20" />
+              <Bar className="h-11 w-24" />
+            </div>
+            <Bar className="h-12 w-full sm:w-52" />
+          </div>
           <div className="form-section space-y-3">
             <Bar className="h-6 w-24" />
             <Bar className="h-12 w-full" />

@@ -53,6 +53,8 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const sequence = useRef(stepCount + (pattern?.materials.length ?? 0))
   const sending = useRef(false)
   const [title, setTitle] = useState(pattern?.title ?? '')
+  const [hookSizeMm, setHookSizeMm] = useState(String(pattern?.hookSizeMm ?? ''))
+  const [gauge, setGauge] = useState(String(pattern?.gaugeStitchesPer10cm ?? ''))
   const [stitchGlossary, setStitchGlossary] = useState(pattern?.stitchGlossary ?? '')
   const [steps, setSteps] = useState<Step[]>(() => pattern?.steps.length
     ? pattern.steps.map((description, key) => ({ key, description, title: pattern.stepTitles?.[key] ?? (key + 1) + '단계' }))
@@ -100,6 +102,8 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
       body.set('pattern', JSON.stringify({
         title: title.trim(),
         stitchGlossary: stitchGlossary.trim() || null,
+        hookSizeMm: Number(hookSizeMm),
+        gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge),
         steps: steps.map((step) => ({ title: step.title.trim(), description: step.description.trim() })),
         materials: materials.map(({ name, details }) => ({ name: name.trim(), details: details.trim() || null })),
         retainedImages,
@@ -126,9 +130,51 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
       <form onSubmit={save} aria-busy={pending}>
         <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:gap-5">
           <section className="form-section">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-baseline gap-2">
+                <h2>준비물</h2>
+                <span className="text-xs font-medium text-muted">코바늘 굵기 필수</span>
+              </div>
+              <button type="button" className="button button--secondary" disabled={materials.length >= 30}
+                onClick={() => setMaterials([...materials, { key: sequence.current++, name: '', details: '' }])}>+ 준비물 추가</button>
+            </div>
+            <label className="mt-4 block sm:max-w-52">
+              코바늘 굵기 (mm)
+              <input type="number" inputMode="decimal" min={0.5} max={30} step={0.01} required placeholder="예: 4.5"
+                value={hookSizeMm} onChange={(event) => setHookSizeMm(event.target.value)} />
+            </label>
+            {materials.map((material, index) => (
+              <div className="mt-4 grid grid-cols-2 items-end gap-3 rounded-2xl border border-line p-3.5 sm:grid-cols-[1fr_1fr_auto] sm:p-4.5" key={material.key}>
+                <label className="min-w-0">준비물 {index + 1}
+                  <input placeholder="예: 면사" maxLength={120} required value={material.name}
+                    onChange={(event) => setMaterials(materials.map((item) => item.key === material.key ? { ...item, name: event.target.value } : item))} />
+                </label>
+                <label className="min-w-0">수량·규격
+                  <input placeholder="예: 50g 2볼" maxLength={200} value={material.details}
+                    onChange={(event) => setMaterials(materials.map((item) => item.key === material.key ? { ...item, details: event.target.value } : item))} />
+                </label>
+                <button type="button" className="text-button col-start-2 justify-self-end sm:col-start-auto" aria-label={'준비물 ' + (index + 1) + ' 제거'}
+                  onClick={() => setMaterials(materials.filter(({ key }) => key !== material.key))}>제거</button>
+              </div>
+            ))}
+          </section>
+
+          <section className="form-section">
             <label className="field-title" htmlFor={formId + '-title'}>도안 제목</label>
             <input id={formId + '-title'} placeholder="예: 데일리 머플러" value={title} required maxLength={120}
               onChange={(event) => setTitle(event.target.value)} />
+          </section>
+
+          <section className="form-section">
+            <div className="flex items-baseline gap-2">
+              <h2>사이즈 기준</h2>
+              <span className="text-xs font-medium text-muted">선택</span>
+            </div>
+            <label className="mt-4 block sm:max-w-64">
+              실측 게이지 (10 cm당 코 수)
+              <input type="number" inputMode="decimal" min={1} max={200} step={0.01} placeholder="예: 20"
+                value={gauge} onChange={(event) => setGauge(event.target.value)} />
+            </label>
           </section>
 
           <section className="form-section">
@@ -147,6 +193,9 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               <button type="button" className="button button--secondary" disabled={steps.length >= 30}
                 onClick={() => setSteps([...steps, { key: sequence.current++, title: '', description: '' }])}>+ 단계 추가</button>
             </div>
+            <p className="mt-2 text-sm text-muted">
+              설명에 ‘총 40코’처럼 적으면 사이즈 계산에 쓸 코 수로 자동 저장돼요.
+            </p>
             {steps.map((step, index) => (
               <div className="mt-4 rounded-2xl border border-line p-3.5 sm:p-4.5" key={step.key}>
                 <div className="flex items-center justify-between gap-2">
@@ -166,31 +215,6 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                   <textarea placeholder="이 단계에서 해야 할 작업을 적어 주세요." rows={3} maxLength={2000} required value={step.description}
                     aria-label={(index + 1) + '단계 설명'} onChange={(event) => updateStep(step.key, 'description', event.target.value)} />
                 </label>
-              </div>
-            ))}
-          </section>
-
-          <section className="form-section">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-baseline gap-2">
-                <h2>준비물</h2>
-                <span className="text-xs font-medium text-muted">선택</span>
-              </div>
-              <button type="button" className="button button--secondary" disabled={materials.length >= 30}
-                onClick={() => setMaterials([...materials, { key: sequence.current++, name: '', details: '' }])}>+ 준비물 추가</button>
-            </div>
-            {materials.map((material, index) => (
-              <div className="mt-4 grid grid-cols-2 items-end gap-3 rounded-2xl border border-line p-3.5 sm:grid-cols-[1fr_1fr_auto] sm:p-4.5" key={material.key}>
-                <label className="min-w-0">준비물 {index + 1}
-                  <input placeholder="예: 면사" maxLength={120} required value={material.name}
-                    onChange={(event) => setMaterials(materials.map((item) => item.key === material.key ? { ...item, name: event.target.value } : item))} />
-                </label>
-                <label className="min-w-0">수량·규격
-                  <input placeholder="예: 50g 2볼" maxLength={200} value={material.details}
-                    onChange={(event) => setMaterials(materials.map((item) => item.key === material.key ? { ...item, details: event.target.value } : item))} />
-                </label>
-                <button type="button" className="text-button col-start-2 justify-self-end sm:col-start-auto" aria-label={'준비물 ' + (index + 1) + ' 제거'}
-                  onClick={() => setMaterials(materials.filter(({ key }) => key !== material.key))}>제거</button>
               </div>
             ))}
           </section>

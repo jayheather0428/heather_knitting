@@ -4,6 +4,7 @@ import {
 import { Pool } from 'pg'
 import type { PoolClient } from 'pg'
 import { PatternImages } from './pattern-images.js'
+import { extractStepStitchCount } from './pattern-stitch-count.js'
 import type { parsePattern, validateImages } from './patterns.input.js'
 
 type Draft = ReturnType<typeof parsePattern>
@@ -29,19 +30,35 @@ export class PatternsService {
   }
 
   async detail(id: string) {
-    const { rows: [pattern] } = await this.database().query(`
+    const { rows: [pattern] } = await this.database().query<{
+      steps: string[]
+      stepStitchCounts: (number | null)[]
+      baseStitchCount: number | null
+    }>(`
       SELECT p.id, p.title, p.created_at AS "createdAt", p.xmin::text AS revision,
         p.stitch_glossary AS "stitchGlossary",
+        p.hook_size_mm::double precision AS "hookSizeMm",
+        p.base_stitch_count AS "baseStitchCount",
+        p.gauge_stitches_per_10cm::double precision AS "gaugeStitchesPer10cm",
         ARRAY(SELECT description FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS steps,
         ARRAY(SELECT COALESCE(title, position || '단계')
           FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS "stepTitles",
+        ARRAY(SELECT stitch_count FROM public.knitting_pattern_steps
+          WHERE pattern_id = p.id ORDER BY position) AS "stepStitchCounts",
         COALESCE((SELECT json_agg(json_build_object('name', name, 'details', details) ORDER BY position)
           FROM public.knitting_pattern_materials WHERE pattern_id = p.id), '[]') AS materials,
         ARRAY(SELECT position FROM public.knitting_pattern_images WHERE pattern_id = p.id ORDER BY position) AS images
       FROM public.knitting_patterns p WHERE p.id = $1
     `, [id])
     if (!pattern) throw new NotFoundException('도안을 찾을 수 없습니다.')
-    return pattern
+    const stepStitchCounts = pattern.steps.map((description, index) =>
+      pattern.stepStitchCounts[index] ?? extractStepStitchCount(description),
+    )
+    return {
+      ...pattern,
+      stepStitchCounts,
+      baseStitchCount: pattern.baseStitchCount ?? stepStitchCounts.find((count) => count !== null) ?? null,
+    }
   }
 
   async image(id: string, position: number) {
@@ -61,16 +78,18 @@ export class PatternsService {
       const result = await this.transaction(db, async (client) => {
         const pattern = edit ? await this.update(client, draft, edit) : {
           id: (await client.query<{ id: string }>(
-            'INSERT INTO public.knitting_patterns (title, stitch_glossary) VALUES ($1, $2) RETURNING id',
-            [draft.title, draft.stitchGlossary ?? null],
+            `INSERT INTO public.knitting_patterns
+              (title, stitch_glossary, hook_size_mm, base_stitch_count, gauge_stitches_per_10cm)
+              VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+            [draft.title, draft.stitchGlossary, draft.hookSizeMm, draft.baseStitchCount, draft.gaugeStitchesPer10cm],
           )).rows[0].id,
           imageOffset: 0,
           removed: [],
         }
         await client.query(`
           WITH steps AS (
-            INSERT INTO public.knitting_pattern_steps (pattern_id, position, title, description)
-            SELECT $1, position, item->>'title', item->>'description'
+            INSERT INTO public.knitting_pattern_steps (pattern_id, position, title, description, stitch_count)
+            SELECT $1, position, item->>'title', item->>'description', (item->>'stitchCount')::integer
             FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, position)
           ), materials AS (
             INSERT INTO public.knitting_pattern_materials (pattern_id, position, name, details)
@@ -107,9 +126,13 @@ export class PatternsService {
   }
 
   private async update(
-    client: PoolClient, { title, stitchGlossary }: Draft, { id, revision, retainedImages }: Edit,
+    client: PoolClient, draft: Draft, { id, revision, retainedImages }: Edit,
   ) {
-    await this.lockPattern(client, id, revision)
+    const { title, stitchGlossary, hookSizeMm, baseStitchCount, gaugeStitchesPer10cm } = draft
+    const pattern = await this.lockPattern(client, id, revision)
+    if (hookSizeMm === undefined && pattern.hook_size_mm === null) {
+      throw new BadRequestException('코바늘 굵기(mm)를 입력해 주세요.')
+    }
     const { rows } = await client.query<{ position: number; blob_path: string }>(
       'SELECT position, blob_path FROM public.knitting_pattern_images WHERE pattern_id = $1 ORDER BY position',
       [id],
@@ -121,9 +144,16 @@ export class PatternsService {
 
     await client.query(`
       UPDATE public.knitting_patterns
-      SET title = $2, stitch_glossary = CASE WHEN $3 THEN $4 ELSE stitch_glossary END
+      SET title = $2,
+        stitch_glossary = CASE WHEN $3 THEN $4 ELSE stitch_glossary END,
+        hook_size_mm = COALESCE($5, hook_size_mm),
+        base_stitch_count = $6,
+        gauge_stitches_per_10cm = CASE WHEN $7 THEN $8 ELSE gauge_stitches_per_10cm END
       WHERE id = $1
-    `, [id, title, stitchGlossary !== undefined, stitchGlossary ?? null])
+    `, [
+      id, title, stitchGlossary !== undefined, stitchGlossary, hookSizeMm, baseStitchCount,
+      gaugeStitchesPer10cm !== undefined, gaugeStitchesPer10cm,
+    ])
     await client.query('DELETE FROM public.knitting_pattern_steps WHERE pattern_id = $1', [id])
     await client.query('DELETE FROM public.knitting_pattern_materials WHERE pattern_id = $1', [id])
     const { rows: removed } = await client.query<{ blob_path: string }>(`
@@ -138,13 +168,14 @@ export class PatternsService {
   }
 
   private async lockPattern(client: PoolClient, id: string, revision: string) {
-    const { rows: [pattern] } = await client.query<{ revision: string }>(
-      'SELECT xmin::text AS revision FROM public.knitting_patterns WHERE id = $1 FOR UPDATE', [id],
+    const { rows: [pattern] } = await client.query<{ revision: string; hook_size_mm: string | null }>(
+      'SELECT xmin::text AS revision, hook_size_mm FROM public.knitting_patterns WHERE id = $1 FOR UPDATE', [id],
     )
     if (!pattern) throw new NotFoundException('도안을 찾을 수 없습니다.')
     if (pattern.revision !== revision) {
       throw new ConflictException('도안이 변경되었습니다. 상세 화면을 다시 열어 최신 내용에서 작업해 주세요.')
     }
+    return pattern
   }
 
   private async transaction<T>(db: Pool, operation: (client: PoolClient) => Promise<T>) {
