@@ -11,6 +11,7 @@
   --color-paper: #ffffff;
   --color-canvas: #f6f7fb;
   --color-field: #f4f6fa;
+  --color-skeleton: #e8eaf4;
   --color-error: #a33851;
 }
 
@@ -64,6 +65,8 @@
     background: linear-gradient(currentColor, currentColor) 50% 42% / 54% 2px no-repeat,
       linear-gradient(currentColor, currentColor) 50% 64% / 54% 2px no-repeat;
   }
+  .pattern-grid { @apply grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4 sm:gap-5; }
+  .pattern-detail-columns { @apply grid items-start gap-4 sm:gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]; }
   .card-cover-empty { @apply grid aspect-3/2 w-full place-items-center bg-linear-to-br from-[#f0eeff] to-[#f5f7fb]; }
   .card-cover-empty .empty-icon { @apply mb-0 bg-white/70; }
 

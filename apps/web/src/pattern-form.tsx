@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import type { Pattern } from './patterns-api'
 import { imageUrl, patternPath } from './patterns-api'
 import { usePattern, useSavePattern } from './pattern-queries'
-import { LoadMessage } from './pattern-pages'
+import { PatternEditSkeleton, PatternImage, PendingIndicator, QueryError } from './pattern-loading'
 
 type Step = { key: number; title: string; description: string }
 type MaterialRow = { key: number; name: string; details: string }
@@ -37,7 +37,9 @@ export function PatternEdit() {
   return (
     <div className="mx-auto max-w-3xl">
       <Link className="back-link" to={'/patterns' + patternPath(id)}>← 도안 상세</Link>
-      <LoadMessage error={isFetching ? undefined : error?.message} retry={() => void refetch()} />
+      {error && !isFetching
+        ? <QueryError message={error.message} retry={() => void refetch()} />
+        : <PatternEditSkeleton />}
     </div>
   )
 }
@@ -120,6 +122,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
         {!pattern && <p>제목과 뜨개 순서를 적어 새 도안을 만들어 보세요.</p>}
       </header>
 
+      {pending && <p className="sr-only" role="status">도안을 저장하는 중입니다.</p>}
       <form onSubmit={save} aria-busy={pending}>
         <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:gap-5">
           <section className="form-section">
@@ -214,7 +217,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
             {(retainedImages.length > 0 || photos.length > 0) && <ul className="mt-3 grid gap-2">
               {pattern && retainedImages.map((position, index) => (
                 <li key={'existing-' + position} className="flex items-center gap-3 rounded-xl bg-field p-2 text-sm">
-                  <img className="size-11 rounded-lg object-cover" src={imageUrl(pattern.id, position, pattern.revision)} alt="" />
+                  <PatternImage className="size-11 shrink-0 rounded-lg" src={imageUrl(pattern.id, position, pattern.revision)} alt="" />
                   <span className="flex-1">기존 이미지 {index + 1}</span>
                   <button type="button" className="text-button" aria-label={'기존 이미지 ' + (index + 1) + ' 제거'}
                     onClick={() => { setUploadError(''); setRetainedImages(retainedImages.filter((image) => image !== position)) }}>제거</button>
@@ -231,6 +234,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
           <div className="flex justify-end gap-2.5">
             <Link to={back} className="button button--quiet">취소</Link>
             <button className="button button--primary flex-1 sm:flex-none sm:px-8" disabled={pending}>
+              {pending && <PendingIndicator />}
               {pending ? '저장 중…' : pattern ? '수정 저장' : '도안 저장'}
             </button>
           </div>

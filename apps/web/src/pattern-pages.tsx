@@ -4,15 +4,7 @@ import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern } from './patterns-api'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
-
-export function LoadMessage({ error, retry }: { error?: string; retry: () => void }) {
-  return (
-    <div className="state-panel" role={error ? 'alert' : 'status'}>
-      <p>{error ?? '도안을 불러오는 중입니다.'}</p>
-      {error && <button type="button" className="button button--secondary" onClick={retry}>다시 시도</button>}
-    </div>
-  )
-}
+import { PatternDetailSkeleton, PatternImage, PatternListSkeleton, PendingIndicator, QueryError } from './pattern-loading'
 
 export function PatternList() {
   const { data: patterns, error, isFetching, refetch } = usePatternList()
@@ -37,20 +29,23 @@ export function PatternList() {
           <h2 id="all-patterns" className="text-xl font-extrabold tracking-[-.045em] sm:text-2xl">전체 도안</h2>
           {patterns && <span className="text-sm font-bold tabular-nums text-accent">{patterns.length}개</span>}
         </div>
-        {!patterns ? <LoadMessage error={isFetching ? undefined : error?.message} retry={() => void refetch()} /> :
-          patterns.length === 0 ? (
+        {!patterns ? (
+          error && !isFetching
+            ? <QueryError message={error.message} retry={() => void refetch()} />
+            : <PatternListSkeleton />
+        ) : patterns.length === 0 ? (
             <div className="state-panel">
               <span className="empty-icon" aria-hidden="true" />
               <h3>등록된 도안이 없어요</h3>
               <p>첫 도안을 등록하면 여기에 표시돼요.</p>
             </div>
           ) : (
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4 sm:gap-5">
+            <ul className="pattern-grid">
               {patterns.map((pattern) => (
                 <li key={pattern.id}>
                   <Link className="group flex h-full flex-col overflow-hidden rounded-[1.4rem] border border-line bg-paper motion-safe:transition-shadow hover:border-accent/35 hover:shadow-[0_10px_28px_#333b6510]" to={'/patterns/' + pattern.id}>
                     {pattern.coverPosition !== null ? (
-                      <img className="aspect-3/2 w-full bg-field object-cover" src={imageUrl(pattern.id, pattern.coverPosition, pattern.revision)} alt="" loading="lazy" />
+                      <PatternImage className="aspect-3/2 w-full" src={imageUrl(pattern.id, pattern.coverPosition, pattern.revision)} alt="" />
                     ) : (
                       <div className="card-cover-empty" aria-hidden="true"><span className="empty-icon" /></div>
                     )}
@@ -97,9 +92,11 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
         ‘{pattern.title}’의 단계, 준비물, 이미지가 함께 삭제됩니다. 삭제 후에는 되돌릴 수 없습니다.
       </p>
       {deletion.error && <p role="alert" className="mt-3 text-sm text-error">{deletion.error.message}</p>}
+      {pending && <p className="sr-only" role="status">도안을 삭제하는 중입니다.</p>}
       <div className="mt-6 flex justify-end gap-2">
         <button type="button" className="button button--quiet" autoFocus disabled={pending} onClick={close}>취소</button>
         <button type="button" className="button button--danger" disabled={pending} onClick={remove}>
+          {pending && <PendingIndicator />}
           {pending ? '삭제 중…' : '삭제하기'}
         </button>
       </div>
@@ -115,7 +112,11 @@ export function PatternDetail() {
   return (
     <div className="mx-auto max-w-[61rem]">
       <Link className="back-link" to="/">← 도안 목록</Link>
-      {!pattern ? <LoadMessage error={isFetching ? undefined : error?.message} retry={() => void refetch()} /> : (
+      {!pattern ? (
+        error && !isFetching
+          ? <QueryError message={error.message} retry={() => void refetch()} />
+          : <PatternDetailSkeleton />
+      ) : (
         <article>
           <header className="page-heading flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
@@ -135,7 +136,7 @@ export function PatternDetail() {
                 {pattern.images.map((position, index) => (
                   <li key={position} className="min-w-0">
                     <a className="group relative block overflow-hidden rounded-2xl bg-field" href={imageUrl(pattern.id, position, pattern.revision)} target="_blank" rel="noreferrer" aria-label={'도안 이미지 ' + (index + 1) + ' 원본 열기'}>
-                      <img className="aspect-4/3 w-full object-contain" src={imageUrl(pattern.id, position, pattern.revision)} alt={pattern.title + ' 도안 이미지 ' + (index + 1)} loading="lazy" />
+                      <PatternImage className="aspect-4/3 w-full" src={imageUrl(pattern.id, position, pattern.revision)} alt={pattern.title + ' 도안 이미지 ' + (index + 1)} contain />
                       <span aria-hidden="true" className="absolute right-3 bottom-3 rounded-lg bg-paper/95 px-2 py-1 font-semibold text-accent shadow-sm group-hover:bg-accent group-hover:text-white">↗</span>
                     </a>
                   </li>
@@ -143,7 +144,7 @@ export function PatternDetail() {
               </ul>
             </section>
           )}
-          <div className="grid items-start gap-4 sm:gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="pattern-detail-columns">
             <section className="detail-section">
               <div className="flex items-baseline gap-2.5">
                 <h2>단계별 설명</h2>
