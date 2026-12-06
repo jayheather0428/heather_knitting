@@ -66,7 +66,66 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const back = pattern ? '/patterns' + patternPath(pattern.id) : '/'
   const [uploadError, setUploadError] = useState('')
   const [error, setError] = useState('')
+  const [pdfProgress, setPdfProgress] = useState('')
+  const [pdfError, setPdfError] = useState('')
+  const [pdfResult, setPdfResult] = useState<{ name: string; notes: string[] }>()
+  const importing = useRef(false)
   const pending = saving.isPending
+
+  async function importPdf(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file || importing.current || sending.current) return
+    importing.current = true
+    setPdfError('')
+    setPdfResult(undefined)
+    setPdfProgress('PDF를 여는 중이에요.')
+    try {
+      const { readPatternPdf } = await import('./pattern-pdf')
+      const draft = await readPatternPdf(file, (current, total) => setPdfProgress('PDF를 읽는 중이에요. ' + current + '/' + total + '쪽'))
+      const notes = [...draft.warnings]
+      const hasWrittenSteps = steps.some(({ title, description }) => title.trim() || description.trim())
+      if (!title.trim()) setTitle(draft.title)
+      if (!stitchGlossary.trim()) setStitchGlossary(draft.stitchGlossary)
+      if (!hookSizeMm && draft.hookSizeMm != null) setHookSizeMm(String(draft.hookSizeMm))
+      if (!gauge && draft.gauge != null) setGauge(String(draft.gauge))
+      if (!materials.length) setMaterials(draft.materials.map((material) => ({ ...material, key: sequence.current++ })))
+      if (!hasWrittenSteps && draft.steps.length) setSteps(draft.steps.map((step) => ({ ...step, key: sequence.current++ })))
+      if (title.trim() || stitchGlossary.trim() || hookSizeMm || gauge || materials.length || hasWrittenSteps) {
+        notes.push('이미 입력한 항목은 유지했어요.')
+      }
+      if (!hookSizeMm && draft.hookSizeMm == null) {
+        notes.push(draft.hookCandidates.length
+          ? 'PDF의 코바늘 굵기 ' + draft.hookCandidates.join('–') + ' mm를 확인하고 입력해 주세요.'
+          : '코바늘 굵기를 찾지 못했어요. 저장 전에 직접 입력해 주세요.')
+      }
+
+      let bytes = photos.reduce((sum, photo) => sum + photo.file.size, 0)
+      const pictures: Photo[] = []
+      let skipped = 0
+      for (const picture of draft.pictures) {
+        if (photos.some(({ file }) => file.name === picture.name && file.size === picture.size)) continue
+        if (retainedImages.length + photos.length + pictures.length >= MAX_IMAGES || bytes + picture.size > MAX_BYTES) {
+          skipped++
+          continue
+        }
+        bytes += picture.size
+        pictures.push({ key: sequence.current++, file: picture })
+      }
+      if (skipped) notes.push('첨부 한도(8장, 전체 4 MB)를 넘는 그림 ' + skipped + '장은 추가하지 않았어요.')
+      if (pictures.length) {
+        notes.push('도안 이미지 ' + pictures.length + '장을 추가했어요.')
+        setUploadError('')
+        setPhotos([...photos, ...pictures])
+      }
+      setPdfResult({ name: file.name, notes })
+    } catch (error) {
+      setPdfError(error instanceof Error ? error.message : 'PDF를 읽을 수 없습니다.')
+    } finally {
+      importing.current = false
+      setPdfProgress('')
+    }
+  }
 
   function addPhotos(event: ChangeEvent<HTMLInputElement>) {
     const chosen = Array.from(event.currentTarget.files ?? [])
@@ -90,7 +149,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (sending.current) return
+    if (sending.current || importing.current) return
     if (!title.trim() || steps.some((step) => !step.title.trim() || !step.description.trim()) || materials.some(({ name }) => !name.trim())) {
       setError('도안 제목, 각 단계의 제목과 설명, 추가한 준비물의 이름을 입력해 주세요.')
       return
@@ -126,9 +185,37 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
         {!pattern && <p>제목과 뜨개 순서를 적어 새 도안을 만들어 보세요.</p>}
       </header>
 
+      {!pattern && (
+        <section className="form-section mb-4 sm:mb-5" aria-labelledby={formId + '-pdf-title'}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id={formId + '-pdf-title'}>PDF로 초안 채우기</h2>
+              <p className="mt-2 text-sm text-muted">PDF의 텍스트와 그림을 가져와요. 확인한 뒤 도안을 저장할 수 있어요.</p>
+            </div>
+            <input type="file" id={formId + '-pdf'} accept=".pdf,application/pdf" className="peer sr-only"
+              aria-label="도안 PDF" onChange={importPdf} disabled={pending || Boolean(pdfProgress)} />
+            <label htmlFor={formId + '-pdf'}
+              className="button button--secondary peer-disabled:opacity-60 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-accent">
+              PDF 선택
+            </label>
+          </div>
+          {pdfProgress && <p className="mt-3 flex items-center gap-2 text-sm text-accent-dark" role="status"><PendingIndicator />{pdfProgress}</p>}
+          {pdfError && <p className="mt-3 text-sm text-error" role="alert">{pdfError}</p>}
+          {pdfResult && (
+            <div className="mt-4 rounded-xl bg-field p-3 text-sm leading-relaxed wrap-anywhere" role="status">
+              <p className="font-bold">초안을 채웠어요. {pdfResult.name}</p>
+              {pdfResult.notes.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 ps-5 text-muted">
+                  {pdfResult.notes.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
+        </section>
+      )}
       {pending && <p className="sr-only" role="status">도안을 저장하는 중입니다.</p>}
-      <form onSubmit={save} aria-busy={pending}>
-        <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:gap-5">
+      <form onSubmit={save} aria-busy={pending || Boolean(pdfProgress)}>
+        <fieldset disabled={pending || Boolean(pdfProgress)} className="grid min-w-0 gap-4 sm:gap-5">
           <section className="form-section">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-baseline gap-2">
@@ -257,7 +344,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
           {error && <p className="px-2 py-2 text-sm text-error sm:px-0" role="alert">{error}</p>}
           <div className="flex justify-end gap-2.5">
             <Link to={back} className="button button--quiet">취소</Link>
-            <button className="button button--primary flex-1 sm:flex-none sm:px-8" disabled={pending}>
+            <button className="button button--primary flex-1 sm:flex-none sm:px-8" disabled={pending || Boolean(pdfProgress)}>
               {pending && <PendingIndicator />}
               {pending ? '저장 중…' : pattern ? '수정 저장' : '도안 저장'}
             </button>
