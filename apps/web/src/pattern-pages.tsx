@@ -5,10 +5,12 @@ import type { Pattern } from './patterns-api'
 import type { PatternNumber, PatternNumberPreview } from './pattern-numbers'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
+import { useAdminSession } from './admin-session'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
 import { PatternDetailSkeleton, PatternImage, PatternListSkeleton, PendingIndicator, QueryError } from './pattern-loading'
 
 export function PatternList() {
+  const { data: session } = useAdminSession()
   const { data: patterns, error, isFetching, refetch } = usePatternList()
   const [searchParams, setSearchParams] = useSearchParams()
   const searchInput = useRef<HTMLInputElement>(null)
@@ -54,9 +56,11 @@ export function PatternList() {
           <p className="mt-3 max-w-[10rem] text-sm leading-relaxed text-muted sm:max-w-none sm:text-base">
             뜨개 순서와 준비물을 한곳에 모아보세요.
           </p>
-          <Link className="button button--primary mt-5 sm:mt-7" to="/patterns/new">
-            <span aria-hidden="true" className="text-lg leading-none">+</span> 도안 등록
-          </Link>
+          {session?.expiresAt && (
+            <Link className="button button--primary mt-5 sm:mt-7" to="/patterns/new">
+              <span aria-hidden="true" className="text-lg leading-none">+</span> 도안 등록
+            </Link>
+          )}
         </div>
       </header>
 
@@ -227,7 +231,9 @@ export function PatternDetail() {
   const { state } = useLocation()
   const listSearch = typeof state?.listSearch === 'string' ? state.listSearch : ''
   const { data: pattern, error, isFetching, refetch } = usePattern(id)
-  const [showDelete, setShowDelete] = useState(false)
+  const { data: session } = useAdminSession()
+  const expiresAt = session?.expiresAt
+  const [deleteSession, setDeleteSession] = useState<string | null>(null)
 
   return (
     <div className="mx-auto max-w-[61rem]">
@@ -243,12 +249,16 @@ export function PatternDetail() {
               <h1>{pattern.title}</h1>
               <time dateTime={pattern.createdAt}>{formatDate(pattern.createdAt)}</time>
             </div>
-            <div className="flex gap-2">
-              <Link to={'/patterns' + patternPath(pattern.id) + '/edit'} className="button button--secondary">수정</Link>
-              <button type="button" className="button button--danger" onClick={() => setShowDelete(true)}>삭제</button>
-            </div>
+            {expiresAt && (
+              <div className="flex gap-2">
+                <Link to={'/patterns' + patternPath(pattern.id) + '/edit'} className="button button--secondary">수정</Link>
+                <button type="button" className="button button--danger" onClick={() => setDeleteSession(expiresAt)}>삭제</button>
+              </div>
+            )}
           </header>
-          {showDelete && <DeletePatternDialog pattern={pattern} close={() => setShowDelete(false)} />}
+          {deleteSession && deleteSession === expiresAt && (
+            <DeletePatternDialog pattern={pattern} close={() => setDeleteSession(null)} />
+          )}
           <section className="detail-section">
             <h2>준비물</h2>
             <p className="mt-3 text-sm text-muted">

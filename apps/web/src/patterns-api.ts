@@ -1,5 +1,5 @@
-import axios from 'axios'
 import type { AxiosRequestConfig } from 'axios'
+import { request } from './api-client'
 
 export type PatternSummary = {
   id: string
@@ -28,7 +28,9 @@ export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt' | 'revis
 
 export type PatternVersion = Pick<Pattern, 'id' | 'revision'>
 
-const api = axios.create({ baseURL: '/api/patterns' })
+function requestPatterns<T>(config: AxiosRequestConfig) {
+  return request<T>({ ...config, baseURL: '/api/patterns' })
+}
 
 export function patternPath(id: string) {
   return '/' + encodeURIComponent(id)
@@ -47,39 +49,21 @@ function matchRevision(revision: string) {
 }
 
 export function getPatterns(signal: AbortSignal) {
-  return request<PatternSummary[]>({ url: '', signal })
+  return requestPatterns<PatternSummary[]>({ url: '', signal })
 }
 
 export function getPattern(id: string, signal: AbortSignal) {
-  return request<Pattern>({ url: patternPath(id), signal })
+  return requestPatterns<Pattern>({ url: patternPath(id), signal })
 }
 
 export function savePattern(body: FormData, pattern?: PatternVersion) {
-  return request<{ id: string }>(pattern
+  return requestPatterns<{ id: string }>(pattern
     ? { url: patternPath(pattern.id), method: 'PUT', data: body, headers: matchRevision(pattern.revision) }
     : { url: '', method: 'POST', data: body })
 }
 
 export function deletePattern(pattern: PatternVersion) {
-  return request<{ id: string }>({
+  return requestPatterns<{ id: string }>({
     url: patternPath(pattern.id), method: 'DELETE', headers: matchRevision(pattern.revision),
   })
-}
-
-async function request<T>(config: AxiosRequestConfig): Promise<T> {
-  try {
-    const { data } = await api.request<T>(config)
-    return data
-  } catch (error) {
-    if (axios.isCancel(error)) throw error
-    if (axios.isAxiosError<{ message?: unknown }>(error)) {
-      const response = error.response
-      if (!response) throw new Error('서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.')
-      if (response.status === 413) throw new Error('이미지는 전체 4 MB까지 등록할 수 있습니다.')
-      if ((response.status < 500 || response.status === 503) && typeof response.data?.message === 'string') {
-        throw new Error(response.data.message)
-      }
-    }
-    throw new Error('요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.')
-  }
 }

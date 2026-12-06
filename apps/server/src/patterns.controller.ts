@@ -1,8 +1,9 @@
 import {
   BadRequestException, Body, Controller, Delete, Get, Header, Headers, Inject, Param, ParseIntPipe,
-  Post, Put, StreamableFile, UploadedFiles, UseInterceptors,
+  Post, Put, StreamableFile, UploadedFiles, UseGuards, UseInterceptors,
 } from '@nestjs/common'
 import { FilesInterceptor } from '@nestjs/platform-express'
+import { AdminSessionGuard } from './admin-session.guard.js'
 import { MAX_IMAGE_BYTES, MAX_IMAGES, parsePattern, parsePatternEdit, validateImages } from './patterns.input.js'
 import { PatternsService } from './patterns.service.js'
 
@@ -38,12 +39,14 @@ export class PatternsController {
   }
 
   @Post()
+  @UseGuards(AdminSessionGuard)
   @UseInterceptors(UploadImages)
   async create(@Body('pattern') pattern: unknown, @UploadedFiles() files: Express.Multer.File[] = []) {
     return this.patterns.save(parsePattern(pattern), await validateImages(files))
   }
 
   @Put(':id')
+  @UseGuards(AdminSessionGuard)
   @UseInterceptors(UploadImages)
   async update(
     @Param('id') id: string, @Headers('if-match') ifMatch: string | undefined,
@@ -55,6 +58,7 @@ export class PatternsController {
   }
 
   @Delete(':id')
+  @UseGuards(AdminSessionGuard)
   delete(@Param('id') id: string, @Headers('if-match') ifMatch?: string) {
     return this.patterns.delete(patternId(id), patternRevision(ifMatch))
   }

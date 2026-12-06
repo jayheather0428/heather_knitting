@@ -6,6 +6,10 @@
       "destination": "https://heather-knitting-rjup.vercel.app/api/patterns/:path*"
     },
     {
+      "source": "/api/admin/:path+",
+      "destination": "https://heather-knitting-rjup.vercel.app/api/admin/:path+"
+    },
+    {
       "source": "/patterns/:path+",
       "destination": "/index.html"
     }

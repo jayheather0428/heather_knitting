@@ -1,8 +1,8 @@
 import {
-  BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException,
+  BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException,
 } from '@nestjs/common'
-import { Pool } from 'pg'
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
+import { database } from './database.js'
 import { PatternImages } from './pattern-images.js'
 import { analyzeStepStitchCounts } from './pattern-stitch-count.js'
 import type { parsePattern, validateImages } from './patterns.input.js'
@@ -13,13 +13,12 @@ type Edit = { id: string; revision: string; retainedImages: number[] }
 
 @Injectable()
 export class PatternsService {
-  private pool?: Pool
   private readonly logger = new Logger(PatternsService.name)
 
   constructor(@Inject(PatternImages) private readonly storage: PatternImages) {}
 
   async list() {
-    const { rows } = await this.database().query(`
+    const { rows } = await database().query(`
       SELECT p.id, p.title, p.created_at AS "createdAt", p.xmin::text AS revision,
         (SELECT count(*)::integer FROM public.knitting_pattern_steps s WHERE s.pattern_id = p.id) AS "stepCount",
         (SELECT i.position FROM public.knitting_pattern_images i WHERE i.pattern_id = p.id ORDER BY i.position LIMIT 1) AS "coverPosition"
@@ -30,7 +29,7 @@ export class PatternsService {
   }
 
   async detail(id: string) {
-    const { rows: [pattern] } = await this.database().query<{
+    const { rows: [pattern] } = await database().query<{
       steps: string[]
       stepStitchCounts: (number | null)[]
       baseStitchCount: number | null
@@ -62,7 +61,7 @@ export class PatternsService {
   }
 
   async image(id: string, position: number) {
-    const { rows: [image] } = await this.database().query<{ blob_path: string }>(
+    const { rows: [image] } = await database().query<{ blob_path: string }>(
       'SELECT blob_path FROM public.knitting_pattern_images WHERE pattern_id = $1 AND position = $2',
       [id, position],
     )
@@ -71,7 +70,7 @@ export class PatternsService {
   }
 
   async save(draft: Draft, images: Images, edit?: Edit) {
-    const db = this.database()
+    const db = database()
     const paths: string[] = []
     try {
       for (const image of images) paths.push(await this.storage.save(image))
@@ -112,7 +111,7 @@ export class PatternsService {
   }
 
   async delete(id: string, revision: string) {
-    const db = this.database()
+    const db = database()
     const paths = await this.transaction(db, async (client) => {
       await this.lockPattern(client, id, revision)
       const { rows } = await client.query<{ blob_path: string }>(
@@ -206,15 +205,5 @@ export class PatternsService {
     } catch {
       this.logger.warn('Unable to clean up unreferenced pattern images.')
     }
-  }
-
-  private database() {
-    if (!this.pool) {
-      const connectionString = process.env.DATABASE_URL
-      if (!connectionString) throw new ServiceUnavailableException('데이터베이스 연결이 설정되지 않았습니다.')
-      this.pool = new Pool({ connectionString, max: 3, connectionTimeoutMillis: 5000 })
-      this.pool.on('error', () => this.logger.error('An idle database connection closed unexpectedly.'))
-    }
-    return this.pool
   }
 }
