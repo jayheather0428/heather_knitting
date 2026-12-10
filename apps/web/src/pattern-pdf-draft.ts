@@ -1,3 +1,5 @@
+import { readPatternRoundLine, splitPatternRounds } from './pattern-rounds'
+
 type SourceStep = { title: string; description: string }
 type SourceMaterial = { name: string; details: string }
 
@@ -41,7 +43,7 @@ function hookSizes(lines: string[]) {
 }
 
 function appendLine(lines: string[], line: string) {
-  if (!lines.length || roundHeading.test(line) || listItem.test(line)) {
+  if (!lines.length || roundHeading.test(line) || readPatternRoundLine(line) || listItem.test(line)) {
     lines.push(line)
   } else {
     const previous = lines[lines.length - 1]
@@ -49,24 +51,6 @@ function appendLine(lines: string[], line: string) {
     const firstWord = line.match(/^[가-힣]+/u)?.[0] ?? ''
     lines[lines.length - 1] += (wrappedWords.has(lastWord + firstWord) && lastWord && firstWord ? '' : ' ') + line
   }
-}
-
-function splitRounds(step: SourceStep) {
-  const rounds: { label: string; description: string; color: null }[] = []
-  const general: string[] = []
-  for (const line of step.description.split('\n')) {
-    const match = line.match(/^(?:[-•]\s*)?(\d{1,3})(?:\s*[~～–-]\s*(\d{1,3}))?\s*단(?:\s*[:：]\s*|\s+)(.+)$/u)
-    const first = Number(match?.[1])
-    const last = Number(match?.[2] ?? match?.[1])
-    if (!match || first < 1 || last < first || rounds.length + last - first + 1 > 100) {
-      general.push(line)
-      continue
-    }
-    for (let number = first; number <= last; number++) {
-      rounds.push({ label: number + '단', description: match[3].trim(), color: null })
-    }
-  }
-  return { ...step, description: general.join('\n').trim(), rounds }
 }
 
 export function draftFromPdfText(pages: string[], filename: string) {
@@ -123,11 +107,13 @@ export function draftFromPdfText(pages: string[], filename: string) {
       continue
     }
 
-    if (groupHeading.test(line) || (!hasGroups && roundHeading.test(line)) || /^\d+\s*단계\s*[:：]/u.test(line)) {
+    const numbered = readPatternRoundLine(line)
+    if (groupHeading.test(line) || (!hasGroups && (numbered || roundHeading.test(line))) || /^\d+\s*단계\s*[:：]/u.test(line)) {
       finishStep()
       section = 'steps'
-      if (roundHeading.test(line)) {
-        stepTitle = line.match(roundHeading)?.[0] ?? '도안 설명'
+      if (numbered || roundHeading.test(line)) {
+        stepTitle = numbered ? numbered.first + (numbered.first === numbered.last ? '' : '~' + numbered.last) + '단'
+          : line.match(roundHeading)?.[0] ?? '도안 설명'
         description.push(line)
       } else {
         stepTitle = line.replace(/^#+\s*|\[|\]/gu, '').trim() || '도안 설명'
@@ -136,13 +122,13 @@ export function draftFromPdfText(pages: string[], filename: string) {
     }
 
     if (section === 'materials') {
-      if (!roundHeading.test(line)) {
+      if (!numbered && !roundHeading.test(line)) {
         addMaterial(line)
         continue
       }
       section = 'steps'
     } else if (section === 'glossary') {
-      if (!roundHeading.test(line)) {
+      if (!numbered && !roundHeading.test(line)) {
         terms.push(line)
         continue
       }
@@ -157,12 +143,12 @@ export function draftFromPdfText(pages: string[], filename: string) {
       terms.push(line)
       continue
     }
-    if (!roundHeading.test(line) && !listItem.test(rawLines[index]) &&
+    if (!numbered && !roundHeading.test(line) && !listItem.test(rawLines[index]) &&
         !/(?:넣기|꿰매|감기|뜨기|색 변경)/u.test(line) &&
         /(?:면사|면실|아크릴사|뜨개실)(?:\s|$|[·・])/u.test(line)) {
       addMaterial(line.split(/\s*[·・]\s*/u)[0])
     }
-    if (!gauge.test(line)) appendLine(description, roundHeading.test(line) ? line : rawLines[index])
+    if (!gauge.test(line)) appendLine(description, numbered || roundHeading.test(line) ? line : rawLines[index])
   }
   finishStep()
 
@@ -178,7 +164,7 @@ export function draftFromPdfText(pages: string[], filename: string) {
     gauge: gaugeValue >= gaugeLimits.min && gaugeValue <= gaugeLimits.max && Number(gaugeValue.toFixed(2)) === gaugeValue ? gaugeValue : null,
     materials: materials.slice(0, 30),
     stitchGlossary: stitchGlossary.slice(0, 4000),
-    steps: steps.slice(0, 30).map(splitRounds),
+    steps: steps.slice(0, 30).map((step) => ({ ...step, ...splitPatternRounds(step.description) })),
     warnings: [...new Set(warnings)],
   }
 }

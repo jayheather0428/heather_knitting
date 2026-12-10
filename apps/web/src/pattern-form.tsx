@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { Pattern, PatternRound } from './patterns-api'
 import { imageUrl, patternPath } from './patterns-api'
+import { splitPatternRounds } from './pattern-rounds'
 import { usePattern, useSavePattern } from './pattern-queries'
 import { PatternEditSkeleton, PatternImage, PendingIndicator, QueryError } from './pattern-loading'
 
@@ -183,13 +184,16 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
         hookSizeMm: Number(hookSizeMm),
         baseYarnWeightG: yarnWeight === '' ? null : Number(yarnWeight),
         gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge),
-        steps: steps.map((step) => ({
-          title: step.title.trim(),
-          description: step.description.trim(),
-          rounds: step.rounds.map(({ label, description, color }) => ({
-            label: label.trim(), description: description.trim(), color: color?.trim() || null,
-          })),
-        })),
+        steps: steps.map((step) => {
+          const source = step.rounds.length ? step : splitPatternRounds(step.description)
+          return {
+            title: step.title.trim(),
+            description: source.description.trim(),
+            rounds: source.rounds.map(({ label, description, color }) => ({
+              label: label.trim(), description: description.trim(), color: color?.trim() || null,
+            })),
+          }
+        }),
         materials: materials.map(({ name, details }) => ({ name: name.trim(), details: details.trim() || null })),
         retainedImages,
       }))
@@ -352,7 +356,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                     <div className="mt-2 rounded-xl border border-line p-3" key={round.key}>
                       <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_1fr_auto]">
                         <label>단 이름
-                          <input required maxLength={40} value={round.label} aria-label={prefix + ' 이름'}
+                          <input required maxLength={110} value={round.label} aria-label={prefix + ' 이름'}
                             onChange={(event) => update({ label: event.target.value })} />
                         </label>
                         <label>색상 (선택)

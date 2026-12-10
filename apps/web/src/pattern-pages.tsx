@@ -247,20 +247,21 @@ function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: 
                 {rounds.length > 0 && (
                   <ol className="mt-3 grid list-none gap-2">
                     {rounds.map((round) => (
-                      <li key={round.id} className={'rounded-xl border p-3 ' + (current === round.id ? 'border-accent bg-accent-soft' : 'border-line')}>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <label className="inline-flex items-center gap-2 font-bold">
+                      <li key={round.id}>
+                        <label className={'block cursor-pointer rounded-xl border p-3 hover:border-accent focus-within:ring-2 focus-within:ring-accent/30 ' +
+                          (current === round.id ? 'border-accent bg-accent-soft' : 'border-line')}>
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <input type="checkbox" className="size-4 shrink-0 accent-accent" checked={checked.has(round.id)}
                               aria-label={title + ' ' + round.label + ' 완료'}
                               onChange={(event) => toggle([round.id], event.target.checked)} />
-                            {round.label}
-                          </label>
-                          {round.color && <span className="rounded-md bg-field px-1.5 py-0.5 text-xs text-muted">{round.color}</span>}
-                          {current === round.id && <span className="text-xs font-bold text-accent-dark" aria-current="step">현재 단</span>}
-                        </div>
-                        <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-                          <StepText text={round.description} numbers={preview ? numbersIn(round.description) : undefined} preview={preview} />
-                        </p>
+                            <span className="font-bold">{round.label}</span>
+                            {round.color && <span className="rounded-md bg-field px-1.5 py-0.5 text-xs text-muted">{round.color}</span>}
+                            {current === round.id && <span className="text-xs font-bold text-accent-dark" aria-current="step">현재 단</span>}
+                          </span>
+                          <span className="mt-1.5 block text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
+                            <StepText text={round.description} numbers={preview ? numbersIn(round.description) : undefined} preview={preview} />
+                          </span>
+                        </label>
                       </li>
                     ))}
                   </ol>

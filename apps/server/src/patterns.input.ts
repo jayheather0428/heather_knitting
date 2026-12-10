@@ -41,10 +41,12 @@ function sizingNumber(value: unknown, field: string, min: number, max: number, d
 
 function parseRound(value: unknown) {
   const { label, description, color } = record(value)
+  const name = text(label, '단 이름', 110)
+  const annotated = name.match(/^(\d{1,3}(?:\s*[~～–-]\s*\d{1,3})?\s*단)\s*[(（]([\p{L}#][^()（）\r\n]{0,59})[)）]$/u)
   return {
-    label: text(label, '단 이름', 40),
+    label: text(annotated?.[1] ?? name, '단 이름', 40),
     description: text(description, '단 설명', 2000),
-    color: color == null || color === '' ? null : text(color, '단 색상', 60),
+    color: color == null || color === '' ? annotated?.[2].trim() ?? null : text(color, '단 색상', 60),
   }
 }
 
