@@ -4,6 +4,7 @@ import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern } from './patterns-api'
 import type { PatternNumber, PatternNumberPreview } from './pattern-numbers'
 import { numbersIn } from './pattern-numbers'
+import { patternColorHex } from './pattern-colors'
 import { usePatternProgress } from './pattern-progress'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
@@ -191,6 +192,16 @@ function StepText({ text, numbers, preview }: {
   )
 }
 
+function RoundColor({ name }: { name: string }) {
+  const hex = patternColorHex(name)
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md bg-field px-1.5 py-0.5 text-xs text-muted">
+      {hex && <span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-ink/25" style={{ backgroundColor: hex }} />}
+      {name}
+    </span>
+  )
+}
+
 function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: PatternNumberPreview | null; scale: number }) {
   const storageKey = 'heather-pattern-progress:' + pattern.id + ':' + scale
   const { checked, toggle, reset } = usePatternProgress(storageKey)
@@ -255,7 +266,7 @@ function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: 
                               aria-label={title + ' ' + round.label + ' 완료'}
                               onChange={(event) => toggle([round.id], event.target.checked)} />
                             <span className="font-bold">{round.label}</span>
-                            {round.color && <span className="rounded-md bg-field px-1.5 py-0.5 text-xs text-muted">{round.color}</span>}
+                            {round.color && <RoundColor name={round.color} />}
                             {current === round.id && <span className="text-xs font-bold text-accent-dark" aria-current="step">현재 단</span>}
                           </span>
                           <span className="mt-1.5 block text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
