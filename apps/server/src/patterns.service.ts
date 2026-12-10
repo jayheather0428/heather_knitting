@@ -37,11 +37,16 @@ export class PatternsService {
       SELECT p.id, p.title, p.created_at AS "createdAt", p.xmin::text AS revision,
         p.stitch_glossary AS "stitchGlossary",
         p.hook_size_mm::double precision AS "hookSizeMm",
+        p.base_yarn_weight_g::double precision AS "baseYarnWeightG",
         p.base_stitch_count AS "baseStitchCount",
         p.gauge_stitches_per_10cm::double precision AS "gaugeStitchesPer10cm",
         ARRAY(SELECT description FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS steps,
         ARRAY(SELECT COALESCE(title, position || '단계')
           FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS "stepTitles",
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'description', COALESCE(s.general_description, CASE WHEN s.rounds IS NULL THEN s.description ELSE '' END),
+          'rounds', COALESCE(s.rounds, '[]'::jsonb)
+        ) ORDER BY s.position) FROM public.knitting_pattern_steps s WHERE s.pattern_id = p.id), '[]'::jsonb) AS "stepDetails",
         ARRAY(SELECT stitch_count FROM public.knitting_pattern_steps
           WHERE pattern_id = p.id ORDER BY position) AS "stepStitchCounts",
         COALESCE((SELECT json_agg(json_build_object('name', name, 'details', details) ORDER BY position)
@@ -78,17 +83,20 @@ export class PatternsService {
         const pattern = edit ? await this.update(client, draft, edit) : {
           id: (await client.query<{ id: string }>(
             `INSERT INTO public.knitting_patterns
-              (title, stitch_glossary, hook_size_mm, base_stitch_count, gauge_stitches_per_10cm)
-              VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-            [draft.title, draft.stitchGlossary, draft.hookSizeMm, draft.baseStitchCount, draft.gaugeStitchesPer10cm],
+              (title, stitch_glossary, hook_size_mm, base_stitch_count, gauge_stitches_per_10cm, base_yarn_weight_g)
+              VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+            [draft.title, draft.stitchGlossary, draft.hookSizeMm, draft.baseStitchCount,
+              draft.gaugeStitchesPer10cm, draft.baseYarnWeightG],
           )).rows[0].id,
           imageOffset: 0,
           removed: [],
         }
         await client.query(`
           WITH steps AS (
-            INSERT INTO public.knitting_pattern_steps (pattern_id, position, title, description, stitch_count)
-            SELECT $1, position, item->>'title', item->>'description', (item->>'stitchCount')::integer
+            INSERT INTO public.knitting_pattern_steps
+              (pattern_id, position, title, description, stitch_count, general_description, rounds)
+            SELECT $1, position, item->>'title', item->>'description', (item->>'stitchCount')::integer,
+              item->>'generalDescription', NULLIF(item->'rounds', 'null'::jsonb)
             FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, position)
           ), materials AS (
             INSERT INTO public.knitting_pattern_materials (pattern_id, position, name, details)
@@ -127,7 +135,7 @@ export class PatternsService {
   private async update(
     client: PoolClient, draft: Draft, { id, revision, retainedImages }: Edit,
   ) {
-    const { title, stitchGlossary, hookSizeMm, baseStitchCount, gaugeStitchesPer10cm } = draft
+    const { title, stitchGlossary, hookSizeMm, baseStitchCount, gaugeStitchesPer10cm, baseYarnWeightG } = draft
     const pattern = await this.lockPattern(client, id, revision)
     if (hookSizeMm === undefined && pattern.hook_size_mm === null) {
       throw new BadRequestException('코바늘 굵기(mm)를 입력해 주세요.')
@@ -147,11 +155,13 @@ export class PatternsService {
         stitch_glossary = CASE WHEN $3 THEN $4 ELSE stitch_glossary END,
         hook_size_mm = COALESCE($5, hook_size_mm),
         base_stitch_count = $6,
-        gauge_stitches_per_10cm = CASE WHEN $7 THEN $8 ELSE gauge_stitches_per_10cm END
+        gauge_stitches_per_10cm = CASE WHEN $7 THEN $8 ELSE gauge_stitches_per_10cm END,
+        base_yarn_weight_g = CASE WHEN $9 THEN $10 ELSE base_yarn_weight_g END
       WHERE id = $1
     `, [
       id, title, stitchGlossary !== undefined, stitchGlossary, hookSizeMm, baseStitchCount,
       gaugeStitchesPer10cm !== undefined, gaugeStitchesPer10cm,
+      baseYarnWeightG !== undefined, baseYarnWeightG,
     ])
     await client.query('DELETE FROM public.knitting_pattern_steps WHERE pattern_id = $1', [id])
     await client.query('DELETE FROM public.knitting_pattern_materials WHERE pattern_id = $1', [id])

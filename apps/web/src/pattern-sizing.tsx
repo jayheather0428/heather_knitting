@@ -61,7 +61,7 @@ function estimateGauge(hookSizeMm: number) {
 
 export function PatternSizing({ pattern, renderSteps }: {
   pattern: Pattern
-  renderSteps: (preview: PatternNumberPreview | null) => ReactNode
+  renderSteps: (preview: PatternNumberPreview | null, scale: number) => ReactNode
 }) {
   const { hookSizeMm, baseStitchCount, gaugeStitchesPer10cm, stepTitles, stepStitchCounts } = pattern
   const options = stepStitchCounts?.flatMap((stitches, index) => stitches === null
@@ -85,6 +85,8 @@ export function PatternSizing({ pattern, renderSteps }: {
   const nominalTarget = baseline != null && gauge && validTarget ? Math.max(1, Math.round(target * gauge / 10)) : null
   const preview = base != null && nominalTarget != null ? createPatternNumberPreview(pattern, nominalTarget / base) : null
   const targetStitches = base != null ? preview?.adjustCount(base) : undefined
+  const sizeScale = baseline != null && validTarget ? target / baseline : 1
+  const yarnWeight = pattern.baseYarnWeightG == null ? null : pattern.baseYarnWeightG * sizeScale ** 2
 
   return (
     <>
@@ -168,7 +170,12 @@ export function PatternSizing({ pattern, renderSteps }: {
           </>
         )}
       </details>
-      {renderSteps(preview)}
+      {yarnWeight != null && (
+        <p className="mt-4 rounded-xl bg-field p-3 text-sm font-bold text-ink" aria-live="polite">
+          예상 실 소요량 약 {formatLength.format(yarnWeight)} g
+        </p>
+      )}
+      {renderSteps(preview, sizeScale)}
     </>
   )
 }

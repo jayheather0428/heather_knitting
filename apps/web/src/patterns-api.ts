@@ -11,6 +11,8 @@ export type PatternSummary = {
 }
 
 export type Material = { name: string; details: string | null }
+export type PatternRound = { label: string; description: string; color: string | null }
+export type PatternStepDetail = { description: string; rounds: PatternRound[] }
 export type StitchCountMention = { start: number; end: number; count: number }
 
 export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt' | 'revision'> & {
@@ -18,7 +20,9 @@ export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt' | 'revis
   hookSizeMm: number | null
   baseStitchCount: number | null
   gaugeStitchesPer10cm: number | null
+  baseYarnWeightG?: number | null
   steps: string[]
+  stepDetails?: PatternStepDetail[]
   stepTitles?: string[]
   stepStitchCounts?: (number | null)[]
   stepStitchMentions?: StitchCountMention[][]

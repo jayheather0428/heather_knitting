@@ -51,6 +51,24 @@ function appendLine(lines: string[], line: string) {
   }
 }
 
+function splitRounds(step: SourceStep) {
+  const rounds: { label: string; description: string; color: null }[] = []
+  const general: string[] = []
+  for (const line of step.description.split('\n')) {
+    const match = line.match(/^(?:[-•]\s*)?(\d{1,3})(?:\s*[~～–-]\s*(\d{1,3}))?\s*단(?:\s*[:：]\s*|\s+)(.+)$/u)
+    const first = Number(match?.[1])
+    const last = Number(match?.[2] ?? match?.[1])
+    if (!match || first < 1 || last < first || rounds.length + last - first + 1 > 100) {
+      general.push(line)
+      continue
+    }
+    for (let number = first; number <= last; number++) {
+      rounds.push({ label: number + '단', description: match[3].trim(), color: null })
+    }
+  }
+  return { ...step, description: general.join('\n').trim(), rounds }
+}
+
 export function draftFromPdfText(pages: string[], filename: string) {
   const rawLines = pages.flatMap((page) => page.split(/\r?\n/u)).map((line) => line.trim()).filter(Boolean)
   const lines = rawLines.map(sourceLine)
@@ -160,7 +178,7 @@ export function draftFromPdfText(pages: string[], filename: string) {
     gauge: gaugeValue >= gaugeLimits.min && gaugeValue <= gaugeLimits.max && Number(gaugeValue.toFixed(2)) === gaugeValue ? gaugeValue : null,
     materials: materials.slice(0, 30),
     stitchGlossary: stitchGlossary.slice(0, 4000),
-    steps: steps.slice(0, 30),
+    steps: steps.slice(0, 30).map(splitRounds),
     warnings: [...new Set(warnings)],
   }
 }

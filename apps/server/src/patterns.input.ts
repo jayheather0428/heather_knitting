@@ -39,8 +39,17 @@ function sizingNumber(value: unknown, field: string, min: number, max: number, d
   return value
 }
 
+function parseRound(value: unknown) {
+  const { label, description, color } = record(value)
+  return {
+    label: text(label, '단 이름', 40),
+    description: text(description, '단 설명', 2000),
+    color: color == null || color === '' ? null : text(color, '단 색상', 60),
+  }
+}
+
 function parseDraft({
-  title, steps, materials, stitchGlossary, hookSizeMm, gaugeStitchesPer10cm,
+  title, steps, materials, stitchGlossary, hookSizeMm, gaugeStitchesPer10cm, baseYarnWeightG,
 }: Record<string, unknown>, requireHook: boolean) {
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > 30) {
     throw new BadRequestException('설명은 1~30단계까지 등록할 수 있습니다.')
@@ -51,10 +60,19 @@ function parseDraft({
   const glossary = typeof stitchGlossary === 'string' ? stitchGlossary.trim() || null : stitchGlossary
   const parsedSteps = steps.map((step) => {
     const fields = typeof step === 'string' ? { title: null, description: step } : record(step)
-    const description = text(fields.description, '단계 설명', 2000)
+    if (fields.rounds !== undefined && (!Array.isArray(fields.rounds) || fields.rounds.length > 100)) {
+      throw new BadRequestException('한 단계에 단을 최대 100개까지 등록할 수 있습니다.')
+    }
+    const rounds = Array.isArray(fields.rounds) ? fields.rounds.map(parseRound) : null
+    const generalDescription = rounds?.length && (fields.description == null || fields.description === '')
+      ? '' : text(fields.description, '단계 설명', 2000)
+    const description = [generalDescription, ...(rounds ?? []).map(({ label, description }) => label + ': ' + description)]
+      .filter(Boolean).join('\n')
     return {
       title: typeof step === 'string' ? null : text(fields.title, '단계 제목', 120),
       description,
+      generalDescription: rounds ? generalDescription : null,
+      rounds,
       stitchCount: extractStepStitchCount(description),
     }
   })
@@ -63,6 +81,8 @@ function parseDraft({
     stitchGlossary: glossary == null ? glossary : text(glossary, '뜨개 기호·용어', 4000),
     hookSizeMm: !requireHook && hookSizeMm === undefined
       ? undefined : sizingNumber(hookSizeMm, '코바늘 굵기(mm)', 0.5, 30, 2),
+    baseYarnWeightG: baseYarnWeightG == null
+      ? baseYarnWeightG : sizingNumber(baseYarnWeightG, '기준 실 무게(g)', 0.01, 100000, 2),
     baseStitchCount: parsedSteps.find(({ stitchCount }) => stitchCount !== null)?.stitchCount ?? null,
     gaugeStitchesPer10cm: gaugeStitchesPer10cm == null
       ? gaugeStitchesPer10cm : sizingNumber(gaugeStitchesPer10cm, '실측 게이지', 1, 200, 2),

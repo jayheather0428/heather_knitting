@@ -15,7 +15,7 @@ const rowCounts = new RegExp(
 
 export type PatternNumber = { start: number; end: number; value: number; fractional: boolean }
 
-function numbersIn(text: string): PatternNumber[] {
+export function numbersIn(text: string): PatternNumber[] {
   const rowRanges = [...text.matchAll(rowCounts)].map(({ 0: original, index = 0 }) => ({
     start: index,
     end: index + original.length,
@@ -55,7 +55,6 @@ export function createPatternNumberPreview(pattern: Pattern, scale: number) {
 
   return {
     titles,
-    descriptions,
     adjustCount,
     adjustNumber: ({ value, fractional }: PatternNumber) => fractional ? value * scale : adjustCount(value),
   }

@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import type { Pattern } from './patterns-api'
+import type { Pattern, PatternRound } from './patterns-api'
 import { imageUrl, patternPath } from './patterns-api'
 import { usePattern, useSavePattern } from './pattern-queries'
 import { PatternEditSkeleton, PatternImage, PendingIndicator, QueryError } from './pattern-loading'
 
-type Step = { key: number; title: string; description: string }
+type RoundRow = PatternRound & { key: number }
+type Step = { key: number; title: string; description: string; rounds: RoundRow[] }
 type MaterialRow = { key: number; name: string; details: string }
 type Photo = { key: number; file: File }
 const MAX_IMAGES = 8
@@ -54,11 +55,17 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const sending = useRef(false)
   const [title, setTitle] = useState(pattern?.title ?? '')
   const [hookSizeMm, setHookSizeMm] = useState(String(pattern?.hookSizeMm ?? ''))
+  const [yarnWeight, setYarnWeight] = useState(String(pattern?.baseYarnWeightG ?? ''))
   const [gauge, setGauge] = useState(String(pattern?.gaugeStitchesPer10cm ?? ''))
   const [stitchGlossary, setStitchGlossary] = useState(pattern?.stitchGlossary ?? '')
   const [steps, setSteps] = useState<Step[]>(() => pattern?.steps.length
-    ? pattern.steps.map((description, key) => ({ key, description, title: pattern.stepTitles?.[key] ?? (key + 1) + '단계' }))
-    : [{ key: 0, title: '', description: '' }])
+    ? pattern.steps.map((description, key) => ({
+        key,
+        description: pattern.stepDetails?.[key]?.description ?? description,
+        title: pattern.stepTitles?.[key] ?? (key + 1) + '단계',
+        rounds: (pattern.stepDetails?.[key]?.rounds ?? []).map((round, index) => ({ ...round, key: -(index + 1) })),
+      }))
+    : [{ key: 0, title: '', description: '', rounds: [] }])
   const [materials, setMaterials] = useState<MaterialRow[]>(() =>
     pattern?.materials.map(({ name, details }, index) => ({ key: stepCount + index, name, details: details ?? '' })) ?? [])
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -84,13 +91,19 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
       const { readPatternPdf } = await import('./pattern-pdf')
       const draft = await readPatternPdf(file, (current, total) => setPdfProgress('PDF를 읽는 중이에요. ' + current + '/' + total + '쪽'))
       const notes = [...draft.warnings]
-      const hasWrittenSteps = steps.some(({ title, description }) => title.trim() || description.trim())
+      const hasWrittenSteps = steps.some(({ title, description, rounds }) => title.trim() || description.trim() || rounds.length)
       if (!title.trim()) setTitle(draft.title)
       if (!stitchGlossary.trim()) setStitchGlossary(draft.stitchGlossary)
       if (!hookSizeMm && draft.hookSizeMm != null) setHookSizeMm(String(draft.hookSizeMm))
       if (!gauge && draft.gauge != null) setGauge(String(draft.gauge))
       if (!materials.length) setMaterials(draft.materials.map((material) => ({ ...material, key: sequence.current++ })))
-      if (!hasWrittenSteps && draft.steps.length) setSteps(draft.steps.map((step) => ({ ...step, key: sequence.current++ })))
+      if (!hasWrittenSteps && draft.steps.length) {
+        setSteps(draft.steps.map((step) => ({
+          ...step,
+          key: sequence.current++,
+          rounds: step.rounds.map((round) => ({ ...round, key: sequence.current++ })),
+        })))
+      }
       if (title.trim() || stitchGlossary.trim() || hookSizeMm || gauge || materials.length || hasWrittenSteps) {
         notes.push('이미 입력한 항목은 유지했어요.')
       }
@@ -147,11 +160,17 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
     setSteps((previous) => previous.map((step) => step.key === key ? { ...step, [field]: value } : step))
   }
 
+  function setRounds(step: Step, rounds: RoundRow[]) {
+    setSteps((previous) => previous.map((entry) => entry.key === step.key ? { ...entry, rounds } : entry))
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (sending.current || importing.current) return
-    if (!title.trim() || steps.some((step) => !step.title.trim() || !step.description.trim()) || materials.some(({ name }) => !name.trim())) {
-      setError('도안 제목, 각 단계의 제목과 설명, 추가한 준비물의 이름을 입력해 주세요.')
+    if (!title.trim() || steps.some((step) => !step.title.trim() || (!step.description.trim() && !step.rounds.length) ||
+      step.rounds.some((round) => !round.label.trim() || !round.description.trim())) ||
+      materials.some(({ name }) => !name.trim())) {
+      setError('도안 제목과 단계 제목, 단계 설명 또는 각 단의 이름과 설명을 입력해 주세요.')
       return
     }
     sending.current = true
@@ -162,8 +181,15 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
         title: title.trim(),
         stitchGlossary: stitchGlossary.trim() || null,
         hookSizeMm: Number(hookSizeMm),
+        baseYarnWeightG: yarnWeight === '' ? null : Number(yarnWeight),
         gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge),
-        steps: steps.map((step) => ({ title: step.title.trim(), description: step.description.trim() })),
+        steps: steps.map((step) => ({
+          title: step.title.trim(),
+          description: step.description.trim(),
+          rounds: step.rounds.map(({ label, description, color }) => ({
+            label: label.trim(), description: description.trim(), color: color?.trim() || null,
+          })),
+        })),
         materials: materials.map(({ name, details }) => ({ name: name.trim(), details: details.trim() || null })),
         retainedImages,
       }))
@@ -230,6 +256,11 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               <input type="number" inputMode="decimal" min={0.5} max={30} step={0.01} required placeholder="예: 4.5"
                 value={hookSizeMm} onChange={(event) => setHookSizeMm(event.target.value)} />
             </label>
+            <label className="mt-4 block sm:max-w-52">
+              기준 실 무게 (g)
+              <input type="number" inputMode="decimal" min={0.01} max={100000} step={0.01} placeholder="예: 40"
+                value={yarnWeight} onChange={(event) => setYarnWeight(event.target.value)} />
+            </label>
             {materials.map((material, index) => (
               <div className="mt-4 grid grid-cols-2 items-end gap-3 rounded-2xl border border-line p-3.5 sm:grid-cols-[1fr_1fr_auto] sm:p-4.5" key={material.key}>
                 <label className="min-w-0">준비물 {index + 1}
@@ -278,7 +309,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
             <div className="flex items-center justify-between gap-3">
               <h2>단계별 설명</h2>
               <button type="button" className="button button--secondary" disabled={steps.length >= 30}
-                onClick={() => setSteps([...steps, { key: sequence.current++, title: '', description: '' }])}>+ 단계 추가</button>
+                onClick={() => setSteps([...steps, { key: sequence.current++, title: '', description: '', rounds: [] }])}>+ 단계 추가</button>
             </div>
             <p className="mt-2 text-sm text-muted">
               설명에 ‘총 40코’처럼 적으면 사이즈 계산에 쓸 코 수로 자동 저장돼요.
@@ -299,9 +330,45 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                 </label>
                 <label className="mt-3 block">
                   설명
-                  <textarea placeholder="이 단계에서 해야 할 작업을 적어 주세요." rows={3} maxLength={2000} required value={step.description}
+                  <textarea placeholder="이 단계에서 해야 할 작업을 적어 주세요." rows={3} maxLength={2000} required={!step.rounds.length} value={step.description}
                     aria-label={(index + 1) + '단계 설명'} onChange={(event) => updateStep(step.key, 'description', event.target.value)} />
                 </label>
+                <div className="mt-4 flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold">단별 설명</h3>
+                  <button type="button" className="button button--secondary" disabled={step.rounds.length >= 100}
+                    aria-label={(index + 1) + '단계에 단 추가'}
+                    onClick={() => {
+                      let number = step.rounds.length + 1
+                      while (step.rounds.some(({ label }) => label === number + '단')) number++
+                      setRounds(step, [...step.rounds, { key: sequence.current++, label: number + '단', description: '', color: null }])
+                    }}>+ 단 추가</button>
+                </div>
+                {step.rounds.map((round, roundIndex) => {
+                  const prefix = (index + 1) + '단계 ' + (roundIndex + 1) + '번째 단'
+                  function update(fields: Partial<PatternRound>) {
+                    setRounds(step, step.rounds.map((entry) => entry.key === round.key ? { ...entry, ...fields } : entry))
+                  }
+                  return (
+                    <div className="mt-2 rounded-xl border border-line p-3" key={round.key}>
+                      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                        <label>단 이름
+                          <input required maxLength={40} value={round.label} aria-label={prefix + ' 이름'}
+                            onChange={(event) => update({ label: event.target.value })} />
+                        </label>
+                        <label>색상 (선택)
+                          <input maxLength={60} value={round.color ?? ''} placeholder="예: 아이보리"
+                            aria-label={prefix + ' 색상'} onChange={(event) => update({ color: event.target.value })} />
+                        </label>
+                        <button type="button" className="text-button col-start-2 justify-self-end sm:col-start-auto" aria-label={prefix + ' 제거'}
+                          onClick={() => setRounds(step, step.rounds.filter(({ key }) => key !== round.key))}>제거</button>
+                      </div>
+                      <label className="mt-2 block">단 설명
+                        <textarea required rows={2} maxLength={2000} value={round.description} aria-label={prefix + ' 설명'}
+                          onChange={(event) => update({ description: event.target.value })} />
+                      </label>
+                    </div>
+                  )
+                })}
               </div>
             ))}
           </section>

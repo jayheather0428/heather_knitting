@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearch
 import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern } from './patterns-api'
 import type { PatternNumber, PatternNumberPreview } from './pattern-numbers'
+import { numbersIn } from './pattern-numbers'
+import { usePatternProgress } from './pattern-progress'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
 import { useAdminSession } from './admin-session'
@@ -189,7 +191,22 @@ function StepText({ text, numbers, preview }: {
   )
 }
 
-function PatternSteps({ pattern, preview }: { pattern: Pattern; preview: PatternNumberPreview | null }) {
+function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: PatternNumberPreview | null; scale: number }) {
+  const storageKey = 'heather-pattern-progress:' + pattern.id + ':' + scale
+  const { checked, toggle, reset } = usePatternProgress(storageKey)
+  const steps = pattern.steps.map((description, index) => {
+    const detail = pattern.stepDetails?.[index] ?? { description, rounds: [] }
+    const title = pattern.stepTitles?.[index] ?? (index + 1) + '단계'
+    return {
+      ...detail,
+      title,
+      id: 'step:' + index + ':' + title,
+      rounds: detail.rounds.map((round, position) => ({ ...round, id: 'round:' + index + ':' + position + ':' + round.label })),
+    }
+  })
+  const currentRound = steps.flatMap(({ rounds }) => rounds).find(({ id }) => !checked.has(id))
+  const current = currentRound?.id ?? steps.find(({ id, rounds }) => !rounds.length && !checked.has(id))?.id
+
   return (
     <>
       {preview && (
@@ -197,26 +214,57 @@ function PatternSteps({ pattern, preview }: { pattern: Pattern; preview: Pattern
           단계 제목과 설명을 비례 조정했어요. 단수는 그대로 두고, 나머지 숫자는 원본 → 변경으로 표시했어요.
         </p>
       )}
-      <ol className="mt-4 list-none divide-y divide-line">
-        {pattern.steps.map((description, index) => {
+      <div className="mt-4 flex items-center justify-end gap-3">
+        {current == null && <p className="text-sm font-bold text-accent-dark" role="status">모두 완료했어요.</p>}
+        <button type="button" className="button button--quiet" disabled={!checked.size} onClick={reset}>진행 초기화</button>
+      </div>
+      <ol className="mt-2 list-none divide-y divide-line">
+        {steps.map(({ id, description, title, rounds }, index) => {
           const count = pattern.stepStitchCounts?.[index]
+          const group = rounds.length ? rounds.map((round) => round.id) : [id]
           return (
-            <li key={index} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
+            <li key={id} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
               <span className="step-number" aria-hidden="true">{index + 1}</span>
-              <div className="min-w-0 pt-0.5">
+              <div className={'min-w-0 flex-1 rounded-xl border p-3 ' + (current === id ? 'border-accent bg-accent-soft' : 'border-transparent')}>
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <input type="checkbox" className="size-4 shrink-0 self-center accent-accent" checked={group.every((entry) => checked.has(entry))}
+                    aria-label={title + ' 단계 완료'} onChange={(event) => toggle(group, event.target.checked)} />
                   <h3 className="font-extrabold tracking-tight wrap-anywhere">
-                    <StepText text={pattern.stepTitles?.[index] ?? (index + 1) + '단계'} numbers={preview?.titles[index]} preview={preview} />
+                    <StepText text={title} numbers={preview?.titles[index]} preview={preview} />
                   </h3>
                   {count != null && (
                     <span className="text-xs font-bold text-accent">
                       {count.toLocaleString('ko-KR')}{preview && ' → ' + preview.adjustCount(count).toLocaleString('ko-KR')}코
                     </span>
                   )}
+                  {current === id && <span className="text-xs font-bold text-accent-dark">현재 단계</span>}
                 </div>
-                <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-                  <StepText text={description} numbers={preview?.descriptions[index]} preview={preview} />
-                </p>
+                {description && (
+                  <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
+                    <StepText text={description} numbers={preview ? numbersIn(description) : undefined} preview={preview} />
+                  </p>
+                )}
+                {rounds.length > 0 && (
+                  <ol className="mt-3 grid list-none gap-2">
+                    {rounds.map((round) => (
+                      <li key={round.id} className={'rounded-xl border p-3 ' + (current === round.id ? 'border-accent bg-accent-soft' : 'border-line')}>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <label className="inline-flex items-center gap-2 font-bold">
+                            <input type="checkbox" className="size-4 shrink-0 accent-accent" checked={checked.has(round.id)}
+                              aria-label={title + ' ' + round.label + ' 완료'}
+                              onChange={(event) => toggle([round.id], event.target.checked)} />
+                            {round.label}
+                          </label>
+                          {round.color && <span className="rounded-md bg-field px-1.5 py-0.5 text-xs text-muted">{round.color}</span>}
+                          {current === round.id && <span className="text-xs font-bold text-accent-dark" aria-current="step">현재 단</span>}
+                        </div>
+                        <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
+                          <StepText text={round.description} numbers={preview ? numbersIn(round.description) : undefined} preview={preview} />
+                        </p>
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </div>
             </li>
           )
@@ -304,7 +352,7 @@ export function PatternDetail() {
               </div>
             )}
             <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern}
-              renderSteps={(preview) => <PatternSteps pattern={pattern} preview={preview} />} />
+              renderSteps={(preview, scale) => <PatternSteps key={pattern.id + ':' + scale} pattern={pattern} preview={preview} scale={scale} />} />
           </section>
         </article>
       )}
