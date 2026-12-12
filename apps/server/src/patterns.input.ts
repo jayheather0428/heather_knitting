@@ -111,11 +111,15 @@ function parseSizingConfig(value: unknown, stepCount: number) {
         if (round.excludeFromAutoRepeat !== undefined && typeof round.excludeFromAutoRepeat !== 'boolean') {
           throw new BadRequestException('단의 반복 배수 자동 계산 제외 값을 확인해 주세요.')
         }
+        if (round.fixedRoundCount !== undefined && typeof round.fixedRoundCount !== 'boolean') {
+          throw new BadRequestException('개별 단의 1회 유지 값을 확인해 주세요.')
+        }
         return {
           count: sizingNumber(round.count, '단 코 수', 1, 10000, 0),
           type: sizingOption(round.type, ['increase', 'straight', 'decrease'], '단 유형'),
           repeat: sizingNumber(round.repeat, '단 반복 배수', 0, 100, 0),
           excludeFromAutoRepeat: round.excludeFromAutoRepeat === true,
+          fixedRoundCount: round.fixedRoundCount === true,
           ends: round.ends,
           response: sizingOption(round.response, responses, '크기 반응'),
           exception: sizingText(round.exception, '예외 메모', 500),

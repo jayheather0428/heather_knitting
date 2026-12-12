@@ -13,6 +13,7 @@ export type SizingRound = {
   response: Response
   exception: string
   excludeFromAutoRepeat?: boolean
+  fixedRoundCount?: boolean
 }
 export type SizingStage = {
   start: number
@@ -180,6 +181,41 @@ function verticalRows(source: SizingRound[], scale: number, setSize: number) {
   return result.sort((a, b) => a - b)
 }
 
+function resizeStageRows(source: SizingRound[], scale: number, setSize: number) {
+  const indexes: number[] = []
+  let start = 0
+  let rounded = false
+
+  function appendBlock(first: number, end: number, blockSize: number) {
+    if (end === first) return
+    const rows = source.slice(first, end)
+    const blockIndexes = verticalRows(rows, scale, blockSize)
+    rounded ||= blockIndexes.length !== Math.max(1, Math.round(rows.length * scale))
+    indexes.push(...blockIndexes.map((index) => first + index))
+  }
+
+  function appendFlexibleRows(end: number) {
+    const firstCompleteSet = Math.ceil(start / setSize) * setSize
+    const endOfCompleteSets = Math.floor(end / setSize) * setSize
+    if (firstCompleteSet >= endOfCompleteSets) {
+      appendBlock(start, end, 1)
+      return
+    }
+    appendBlock(start, firstCompleteSet, 1)
+    appendBlock(firstCompleteSet, endOfCompleteSets, setSize)
+    appendBlock(endOfCompleteSets, end, 1)
+  }
+
+  source.forEach((round, index) => {
+    if (!round.fixedRoundCount) return
+    appendFlexibleRows(index)
+    indexes.push(index)
+    start = index + 1
+  })
+  appendFlexibleRows(source.length)
+  return { indexes, rounded }
+}
+
 export function resizePattern(config: SizingConfig, originals: PatternRound[][], scale: number) {
   let previousEnd: number | undefined
   let previousRound: number | undefined
@@ -208,8 +244,9 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
     const start = circle ? config.ringStart : chain ? Math.max(3, scaled(stage.start, scale, source[0].response)) * 2
       : linkedStart ?? Math.max(1, scaled(source[0].count, scale, source[0].response))
     const crown = circle && source.some(({ type }) => type === 'increase') &&
-      source.every(({ type, response, exception, ends, repeat }) => type !== 'decrease' && !exception && !ends && response !== 'gentle' &&
-        (type !== 'increase' || (!repeat || repeat === stageRepeat) && response !== 'fixed'))
+      source.every(({ type, response, exception, ends, repeat, fixedRoundCount }, position) =>
+        type !== 'decrease' && !exception && !ends && response !== 'gentle' &&
+        (type !== 'increase' || (!repeat || repeat === stageRepeat) && response !== 'fixed' && (!fixedRoundCount || position === 0)))
 
     let previous = start
     function makeRow(sourceIndex: number, count: number, position: number, instruction: string, addedIncrease = false) {
@@ -241,10 +278,11 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
       const reach = Math.max(...source.map(({ count }) => count))
       const increment = stitchesPerCell ? commonMultiple(stageRepeat, stitchesPerCell) : stageRepeat
       const desired = scaled(reach, scale, 'full')
-      const final = start + Math.max(0, Math.round((desired - start) / increment)) * increment
+      const straight = source.flatMap(({ type }, i) => i > 0 && type === 'straight' ? [i] : [])
+      const increases = Math.min(399 - straight.length, Math.max(0, Math.round((desired - start) / increment)))
+      const final = start + increases * increment
       rounded ||= final !== desired
       if (final !== desired) adjustedCount = final
-      const increases = Math.min(399, (final - start) / increment)
       const growth = source.flatMap(({ type }, i) => (i === 0 || type === 'increase') ? [i] : [])
       rounds = Array.from({ length: increases + 1 }, (_, i) => {
         const count = start + i * increment
@@ -252,14 +290,14 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
         return makeRow(sourceIndex, count, i, i ? routine(previous, count, stitchNames[config.stitch], false)
           : '매직링에 ' + stitchNames[config.stitch] + ' ' + start + '코', i >= growth.length)
       })
-      const straight = source.flatMap(({ type }, i) => i > 0 && type === 'straight' ? [i] : [])
       for (const sourceIndex of straight) {
-        if (rounds.length >= 400) break
         rounds.push(makeRow(sourceIndex, previous, rounds.length, routine(previous, previous, stitchNames[config.stitch], false)))
       }
     } else {
-      const indexes = stage.fixedRoundCount ? source.map((_, position) => position) : verticalRows(source, scale, stage.setSize)
-      rounded ||= !stage.fixedRoundCount && indexes.length !== Math.max(1, Math.round(source.length * scale))
+      const selection = stage.fixedRoundCount ? { indexes: source.map((_, position) => position), rounded: false }
+        : resizeStageRows(source, scale, stage.setSize)
+      const { indexes } = selection
+      rounded ||= selection.rounded
       rounds = indexes.map((sourceIndex, position) => {
         const row = source[sourceIndex]
         let count = position === 0 ? start : Math.max(1, (row.response === 'fixed' ? 0 : linkedStart ?? 0) + scaled(

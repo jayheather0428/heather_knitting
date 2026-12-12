@@ -170,8 +170,10 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
           disabled={!Number.isInteger(rowCount) || rowCount < 1 || rowCount > 100 || !Number.isInteger(rowRepeat) || rowRepeat < 1 || rowRepeat > 100}
           onClick={() => {
             const start = first && method === 'chain' ? stage.start * 2 : stage.start
-            const rounds = generateSizingRounds(start, rowCount, rowType, rowRepeat)
-            update({ rounds: customRepeat ? rounds : rounds.map((round) => ({ ...round, repeat: 0 })) })
+            const rounds = generateSizingRounds(start, rowCount, rowType, rowRepeat).map((round, index) => ({
+              ...round, repeat: customRepeat ? round.repeat : 0, fixedRoundCount: stage.rounds[index]?.fixedRoundCount,
+            }))
+            update({ rounds })
             setGenerated(true)
           }}>단 자동 생성</button>
       </div>
@@ -202,6 +204,11 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
             <select aria-label="크기 반응" value={row.response} onChange={(event) => changeRound(index, { response: event.target.value as Response })}>
               {Object.entries(responses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
+          </label>
+          <label className="flex items-center gap-2">
+            <input className="size-4! w-4!" type="checkbox" checked={row.fixedRoundCount ?? false}
+              onChange={(event) => changeRound(index, { fixedRoundCount: event.target.checked })} />
+            이 단 1회 유지
           </label>
           <label>색상 (선택)
             <input maxLength={60} value={originals[index]?.color ?? ''} onChange={(event) => changeOriginal(index, { color: event.target.value })} />
