@@ -90,22 +90,32 @@ function parseSizingConfig(value: unknown, stepCount: number) {
     if (stage.preserveDescription !== undefined && typeof stage.preserveDescription !== 'boolean') {
       throw new BadRequestException('원본 단 설명 사용 값을 확인해 주세요.')
     }
+    if (stage.fixedRoundCount !== undefined && typeof stage.fixedRoundCount !== 'boolean') {
+      throw new BadRequestException('단 수 고정 값을 확인해 주세요.')
+    }
     return {
       start,
       linked: stage.linked,
       offset: sizingNumber(stage.offset, '남기는 코 수', 0, 9999, 0),
       offsetResponse: sizingOption(stage.offsetResponse, responses, '남기는 코의 크기 반응'),
       setSize,
+      repeatOverride: stage.repeatOverride == null ? undefined
+        : sizingNumber(stage.repeatOverride, '이 단계의 반복 배수', 1, 100, 0),
+      fixedRoundCount: stage.fixedRoundCount === true,
       preserveDescription: stage.preserveDescription === true,
       stitchesPerCell: stage.stitchesPerCell == null ? undefined
         : sizingNumber(stage.stitchesPerCell, '1칸당 코 수', 1, 100, 0),
       rounds: stage.rounds.map((value) => {
         const round = record(value)
         if (typeof round.ends !== 'boolean') throw new BadRequestException('양끝 줄임 값을 확인해 주세요.')
+        if (round.excludeFromAutoRepeat !== undefined && typeof round.excludeFromAutoRepeat !== 'boolean') {
+          throw new BadRequestException('단의 반복 배수 자동 계산 제외 값을 확인해 주세요.')
+        }
         return {
           count: sizingNumber(round.count, '단 코 수', 1, 10000, 0),
           type: sizingOption(round.type, ['increase', 'straight', 'decrease'], '단 유형'),
           repeat: sizingNumber(round.repeat, '단 반복 배수', 0, 100, 0),
+          excludeFromAutoRepeat: round.excludeFromAutoRepeat === true,
           ends: round.ends,
           response: sizingOption(round.response, responses, '크기 반응'),
           exception: sizingText(round.exception, '예외 메모', 500),
@@ -113,8 +123,12 @@ function parseSizingConfig(value: unknown, stepCount: number) {
       }),
     }
   })
+  if (config.autoRepeat !== undefined && typeof config.autoRepeat !== 'boolean') {
+    throw new BadRequestException('반복 배수 자동 계산 값을 확인해 주세요.')
+  }
   return {
     method, stitch, ringStart, strands, stages,
+    autoRepeat: config.autoRepeat === true,
     repeat: sizingNumber(config.repeat, '기본 반복 배수', 1, 100, 0),
     rowGauge: config.rowGauge == null ? null : sizingNumber(config.rowGauge, '단 게이지', 1, 200, 2),
     yarnHookMm: strands === 1 ? null : sizingNumber(config.yarnHookMm, '합사 굵기의 권장 바늘(mm)', 1.4, 15, 2),

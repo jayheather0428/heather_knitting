@@ -9,7 +9,11 @@ const methods = { free: '기타(자유)', 'magic-ring': '매직링', chain: '사
 const types = { increase: '늘림', straight: '직선', decrease: '줄임' } as const
 const responses = { full: '전체 비례', gentle: '완만 비례', fixed: '완전 고정' } as const
 
-export function SizingSettings({ config, change }: { config: SizingConfig; change: (value: SizingConfig) => void }) {
+export function SizingSettings({ config, change, detectedRepeat }: {
+  config: SizingConfig
+  change: (value: SizingConfig) => void
+  detectedRepeat: number | null
+}) {
   function update(value: Partial<SizingConfig>) { change({ ...config, ...value }) }
   return (
     <section className="form-section">
@@ -33,10 +37,22 @@ export function SizingSettings({ config, change }: { config: SizingConfig; chang
             <input type="number" min={2} max={10000} required
               value={config.ringStart || ''} onChange={(event) => update({ ringStart: Number(event.target.value) })} />
           </label>}
-          <label>기본 반복 배수
-            <input type="number" min={1} max={100} required value={config.repeat || ''}
-              onChange={(event) => update({ repeat: Number(event.target.value) })} />
-          </label>
+          <div>
+            <label>{config.autoRepeat ? '자동 계산 값이 없을 때 쓸 반복 배수' : '기본 반복 배수'}
+              <input type="number" min={1} max={100} required value={config.repeat || ''}
+                onChange={(event) => update({ repeat: Number(event.target.value) })} />
+            </label>
+            <label className="mt-2 flex items-center gap-2">
+              <input className="size-4! w-4!" type="checkbox" checked={config.autoRepeat ?? false}
+                onChange={(event) => update({ autoRepeat: event.target.checked })} />
+              단별 코 수로 반복 배수 자동 계산
+            </label>
+            {config.autoRepeat && <p className="mt-1 text-xs text-muted">
+              {detectedRepeat == null
+                ? '쓸 수 있는 코 수 차이가 없어 입력한 기본값을 사용해요.'
+                : '자동 계산한 ' + detectedRepeat + '코를 반복 배수가 0인 단에 적용해요.'}
+            </p>}
+          </div>
           <label>단 게이지 (10 cm당 단 수)
             <input type="number" min={1} max={200} step={0.01} value={config.rowGauge ?? ''}
               onChange={(event) => update({ rowGauge: event.target.value ? Number(event.target.value) : null })} />
@@ -59,21 +75,25 @@ export function SizingSettings({ config, change }: { config: SizingConfig; chang
   )
 }
 
-export function SizingStageEditor({ stage, change, method, first, baseRepeat, originals, changeOriginal, removeOriginal }: {
+export function SizingStageEditor({ stage, change, method, first, firstRoundNumber, baseRepeat, autoRepeat, originals, changeOriginal, removeOriginal }: {
   stage: SizingStage
   change: (value: SizingStage) => void
   method: SizingMethod
   first: boolean
+  firstRoundNumber: number
   baseRepeat: number
+  autoRepeat: boolean
   originals: PatternRound[]
   changeOriginal: (index: number, values: Partial<PatternRound>) => void
   removeOriginal: (index: number) => void
 }) {
   const [rowCount, setRowCount] = useState(1)
   const [rowType, setRowType] = useState<RoundType>('straight')
-  const [rowRepeat, setRowRepeat] = useState(baseRepeat)
+  const [customRepeat, setCustomRepeat] = useState('')
   const [generated, setGenerated] = useState(false)
   const fixedStart = first && method === 'magic-ring'
+  const stageRepeat = stage.repeatOverride ?? baseRepeat
+  const rowRepeat = customRepeat ? Number(customRepeat) : stageRepeat
   function update(values: Partial<SizingStage>) { change({ ...stage, ...values }) }
   function changeRound(index: number, values: Partial<SizingRound>) {
     update({ rounds: stage.rounds.map((row, position) => position === index ? { ...row, ...values } : row) })
@@ -101,6 +121,12 @@ export function SizingStageEditor({ stage, change, method, first, baseRepeat, or
         <input className="size-4! w-4!" type="checkbox" checked={stage.linked} onChange={(event) => update({ linked: event.target.checked })} />
         이전 계산 단계 끝 코 수 이어받기
       </label>}
+      <label className="flex items-center gap-2">
+        <input className="size-4! w-4!" type="checkbox" checked={stage.fixedRoundCount ?? false}
+          onChange={(event) => update({ fixedRoundCount: event.target.checked })} />
+        단 수 고정
+      </label>
+      {stage.fixedRoundCount && <p className="text-xs text-muted">배율을 바꿔도 이 단계의 단 수는 그대로예요.</p>}
       <div className="grid gap-2 sm:grid-cols-2">
         <label>{first && method === 'chain' ? '시작 사슬 코 수' : fixedStart ? '매직링 시작 코 수' : '자동 생성 시작 코 수'}
           <input required type="number" value={stage.start || ''} min={first && method === 'chain' ? 3 : 1} max={10000}
@@ -109,6 +135,11 @@ export function SizingStageEditor({ stage, change, method, first, baseRepeat, or
         <label>반복 세트 단 수
           <input required type="number" min={1} max={100} value={stage.setSize || ''}
             onChange={(event) => update({ setSize: Number(event.target.value) })} />
+        </label>
+        <label>이 단계의 반복 배수 (선택)
+          <input type="number" min={1} max={100} value={stage.repeatOverride ?? ''} placeholder={baseRepeat ? '기본값 ' + baseRepeat : undefined}
+            onChange={(event) => update({ repeatOverride: event.target.value === '' ? undefined : Number(event.target.value) })} />
+          {autoRepeat && <span className="mt-1 block text-xs text-muted">입력하면 이 단계는 기본 반복 배수 자동 계산에서 빠져요.</span>}
         </label>
         {stage.linked && <>
           <label>이전 단계에서 남기는 코
@@ -132,20 +163,22 @@ export function SizingStageEditor({ stage, change, method, first, baseRepeat, or
           </select>
         </label>
         <label>생성 반복 배수
-          <input type="number" min={1} max={100} value={rowRepeat || ''} onChange={(event) => setRowRepeat(Number(event.target.value))} />
+          <input type="number" min={1} max={100} value={customRepeat} placeholder={stageRepeat ? '기본값 ' + stageRepeat : undefined}
+            onChange={(event) => setCustomRepeat(event.target.value)} />
         </label>
         <button type="button" className="button button--secondary"
           disabled={!Number.isInteger(rowCount) || rowCount < 1 || rowCount > 100 || !Number.isInteger(rowRepeat) || rowRepeat < 1 || rowRepeat > 100}
           onClick={() => {
             const start = first && method === 'chain' ? stage.start * 2 : stage.start
-            update({ rounds: generateSizingRounds(start, rowCount, rowType, rowRepeat) })
+            const rounds = generateSizingRounds(start, rowCount, rowType, rowRepeat)
+            update({ rounds: customRepeat ? rounds : rounds.map((round) => ({ ...round, repeat: 0 })) })
             setGenerated(true)
           }}>단 자동 생성</button>
       </div>
       {generated && <p className="text-xs text-muted" role="status">지정한 규칙으로 단을 채웠어요.</p>}
       {stage.rounds.map((row, index) => (
         <fieldset key={index} className="grid min-w-0 gap-2 rounded-lg border border-line p-2 sm:grid-cols-3">
-          <legend className="px-1 text-sm font-bold">{index + 1}단</legend>
+          <legend className="px-1 text-sm font-bold">{firstRoundNumber + index}단</legend>
           <label>코 수
             <input required type="number" min={1} max={10000} value={(fixedStart && index === 0 ? stage.start : row.count) || ''}
               readOnly={fixedStart && index === 0}
@@ -160,6 +193,11 @@ export function SizingStageEditor({ stage, change, method, first, baseRepeat, or
             <input required type="number" min={0} max={100} value={row.repeat}
               onChange={(event) => changeRound(index, { repeat: Number(event.target.value) })} />
           </label>
+          {autoRepeat && stage.repeatOverride == null && <label className="flex items-center gap-2">
+            <input className="size-4! w-4!" type="checkbox" checked={row.excludeFromAutoRepeat ?? false}
+              onChange={(event) => changeRound(index, { excludeFromAutoRepeat: event.target.checked })} />
+            이 단을 반복 배수 자동 계산에서 제외
+          </label>}
           <label>크기 반응
             <select aria-label="크기 반응" value={row.response} onChange={(event) => changeRound(index, { response: event.target.value as Response })}>
               {Object.entries(responses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -179,7 +217,7 @@ export function SizingStageEditor({ stage, change, method, first, baseRepeat, or
             <textarea maxLength={2000} rows={2} required={Boolean(row.exception.trim())} value={originals[index]?.description ?? ''}
               onChange={(event) => changeOriginal(index, { description: event.target.value })} />
           </label>
-          <button type="button" className="text-button justify-self-start" aria-label={(index + 1) + '단 제거'}
+          <button type="button" className="text-button justify-self-start" aria-label={(firstRoundNumber + index) + '단 제거'}
             onClick={() => {
               update({ rounds: stage.rounds.filter((_, position) => position !== index) })
               removeOriginal(index)

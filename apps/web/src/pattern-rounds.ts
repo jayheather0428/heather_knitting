@@ -2,6 +2,22 @@ import type { PatternRound } from './patterns-api'
 
 const roundLine = /^(?:제\s*)?(\d{1,3})(?:\s*[~～–-]\s*(\d{1,3}))?\s*단(?:\*\*)?(?:\s*[(（]([\p{L}#][^()（）\r\n]{0,59})[)）])?(?:\s*[:：.]\s*(.*)|\s+(\S.*))$/u
 
+function roundLabelNumbers(label: string) {
+  return label.trim().match(/^(?:제\s*)?(\d{1,6})(?:\s*[~～–-]\s*(\d{1,6}))?\s*단(?!계)/u)
+}
+
+export function nextRoundNumber(previous: number | undefined, rounds: PatternRound[]) {
+  return previous == null ? Number(roundLabelNumbers(rounds[0]?.label ?? '')?.[1]) || 1 : previous + 1
+}
+
+export function lastWrittenRoundNumber(previous: number | undefined, rounds: PatternRound[]) {
+  for (const { label } of rounds) {
+    const match = roundLabelNumbers(label)
+    previous = Math.max((previous ?? 0) + 1, Number(match?.[2] ?? match?.[1] ?? 0))
+  }
+  return previous
+}
+
 export function readPatternRoundLine(line: string) {
   const match = line.trim().replace(/^(?:[-*•·]\s+)?(?:\*\*)?/u, '').match(roundLine)
   if (!match) return null

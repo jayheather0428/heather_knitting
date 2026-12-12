@@ -4,9 +4,9 @@ import { Link, useNavigate, useParams } from 'react-router'
 import type { Pattern, PatternRound } from './patterns-api'
 import { imageUrl, patternPath } from './patterns-api'
 import { SizingSettings, SizingStageEditor } from './pattern-sizing-form'
-import { defaultRound, defaultSizing, defaultStage } from './pattern-resize'
+import { defaultRound, defaultSizing, defaultStage, inferSizingRepeat } from './pattern-resize'
 import type { SizingStage } from './pattern-resize'
-import { splitPatternRounds } from './pattern-rounds'
+import { lastWrittenRoundNumber, nextRoundNumber, splitPatternRounds } from './pattern-rounds'
 import { usePattern, useSavePattern } from './pattern-queries'
 import { PatternEditSkeleton, PatternImage, PendingIndicator, QueryError } from './pattern-loading'
 
@@ -85,6 +85,26 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const importing = useRef(false)
   const pending = saving.isPending
   const firstCalculation = sizing.method === 'free' ? -1 : steps.findIndex((step) => step.sizing != null)
+  const calculationStages = steps.map(({ sizing: stage }, index) => {
+    if (sizing.method === 'free' || !stage) return null
+    if (index !== firstCalculation) return stage
+    if (sizing.method !== 'magic-ring') return { ...stage, linked: false }
+    return {
+      ...stage, linked: false, start: sizing.ringStart,
+      rounds: stage.rounds.map((row, position) => position === 0 ? { ...row, count: sizing.ringStart } : row),
+    }
+  })
+  const sizingConfig = { ...sizing, stages: calculationStages }
+  const detectedRepeat = sizing.autoRepeat ? inferSizingRepeat(sizingConfig) : null
+  let previousRound: number | undefined
+  const stepStartNumbers = firstCalculation < 0 ? [] : steps.map((step) => {
+    const rounds = step.rounds.length || step.sizing ? step.rounds : splitPatternRounds(step.description).rounds
+    const firstRound = nextRoundNumber(previousRound, rounds)
+    previousRound = step.sizing?.rounds.length
+      ? firstRound + step.sizing.rounds.length - 1
+      : lastWrittenRoundNumber(previousRound, rounds)
+    return firstRound
+  })
 
   async function importPdf(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
@@ -201,22 +221,13 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
     sending.current = true
     setError('')
     try {
-      const calculationStages = steps.map(({ sizing: stage }, index) => {
-        if (sizing.method === 'free' || !stage) return null
-        if (index !== firstCalculation) return stage
-        if (sizing.method !== 'magic-ring') return { ...stage, linked: false }
-        return {
-          ...stage, linked: false, start: sizing.ringStart,
-          rounds: stage.rounds.map((row, position) => position === 0 ? { ...row, count: sizing.ringStart } : row),
-        }
-      })
       const body = new FormData()
       body.set('pattern', JSON.stringify({
         title: title.trim(),
         stitchGlossary: stitchGlossary.trim() || null,
         hookSizeMm: Number(hookSizeMm),
         baseYarnWeightG: yarnWeight === '' ? null : Number(yarnWeight),
-        sizingConfig: sizing.method === 'free' ? null : { ...sizing, stages: calculationStages },
+        sizingConfig: sizing.method === 'free' ? null : sizingConfig,
         gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge),
         steps: steps.map((step, stepIndex) => {
           const calculation = calculationStages[stepIndex]
@@ -224,7 +235,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
             return {
               title: step.title.trim(), description: step.description.trim(),
               rounds: calculation.rounds.map((row, index) => ({
-                label: index + 1 + '단',
+                label: stepStartNumbers[stepIndex] + index + '단',
                 description: step.rounds[index]?.description.trim() || '총 ' + row.count + '코',
                 color: step.rounds[index]?.color?.trim() || null,
               })),
@@ -332,7 +343,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               onChange={(event) => setTitle(event.target.value)} />
           </section>
 
-          <SizingSettings config={sizing} change={setSizing} />
+          <SizingSettings config={sizing} change={setSizing} detectedRepeat={detectedRepeat} />
 
           <section className="form-section">
             <div className="flex items-baseline gap-2">
@@ -394,7 +405,8 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                   <SizingStageEditor
                     stage={index === firstCalculation && sizing.method === 'magic-ring' ? { ...step.sizing, start: sizing.ringStart } : step.sizing}
                     change={(value) => setStage(step, value)} method={sizing.method} first={index === firstCalculation}
-                    baseRepeat={sizing.repeat} originals={step.rounds}
+                    baseRepeat={detectedRepeat ?? sizing.repeat} autoRepeat={sizing.autoRepeat === true}
+                    originals={step.rounds} firstRoundNumber={stepStartNumbers[index]}
                     changeOriginal={(position, values) => setRoundOriginal(step, position, values)}
                     removeOriginal={(position) => setRounds(step, step.rounds.filter((_, i) => i !== position))}
                   />
