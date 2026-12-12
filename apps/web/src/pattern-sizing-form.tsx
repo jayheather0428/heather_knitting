@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  defaultRound, generateSizingRounds, ringStarts, stitchNames,
+  defaultRound, generateSizingRounds, stitchNames, stitchRepeats,
 } from './pattern-resize'
 import type { Response, RoundType, SizingConfig, SizingMethod, SizingRound, SizingStage, Stitch } from './pattern-resize'
 import type { PatternRound } from './patterns-api'
@@ -24,16 +24,14 @@ export function SizingSettings({ config, change }: { config: SizingConfig; chang
           <label>뜨기 기법
             <select aria-label="뜨기 기법" value={config.stitch} onChange={(event) => {
               const stitch = event.target.value as Stitch
-              update({ stitch, ringStart: ringStarts[stitch], repeat: ringStarts[stitch] })
+              update({ stitch, repeat: stitchRepeats[stitch] })
             }}>
               {Object.entries(stitchNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           {config.method === 'magic-ring' && <label>매직링 시작 코
-            <select aria-label="매직링 시작 코" value={config.ringStart} onChange={(event) => update({ ringStart: Number(event.target.value) })}>
-              {(config.stitch === 'half-double' ? [8, 9, 10] : [ringStarts[config.stitch]]).map((count) =>
-                <option key={count} value={count}>{count}코</option>)}
-            </select>
+            <input type="number" min={2} max={10000} required
+              value={config.ringStart || ''} onChange={(event) => update({ ringStart: Number(event.target.value) })} />
           </label>}
           <label>기본 반복 배수
             <input type="number" min={1} max={100} required value={config.repeat || ''}
@@ -83,6 +81,22 @@ export function SizingStageEditor({ stage, change, method, first, baseRepeat, or
 
   return (
     <div className="mt-4 grid gap-3 rounded-xl border border-line p-3">
+      <div className="rounded-lg bg-field p-3">
+        <label className="flex items-center gap-2">
+          <input className="size-4! w-4!" type="checkbox" checked={stage.preserveDescription ?? false}
+            onChange={(event) => update({ preserveDescription: event.target.checked })} />
+          원본 단 설명 사용
+        </label>
+        {stage.preserveDescription && <>
+          <p className="mt-2 text-xs text-muted">
+            각 단에 적은 뜨기 방법은 유지하고, ‘총 16코’ 또는 ‘총 8칸’ 같은 수량 표시를 바꿔요.
+          </p>
+          <label className="mt-2 block">1칸당 코 수 (선택)
+            <input type="number" min={1} max={100} placeholder="예: 2" value={stage.stitchesPerCell ?? ''}
+              onChange={(event) => update({ stitchesPerCell: event.target.value === '' ? undefined : Number(event.target.value) })} />
+          </label>
+        </>}
+      </div>
       {!first && <label className="flex items-center gap-2">
         <input className="size-4! w-4!" type="checkbox" checked={stage.linked} onChange={(event) => update({ linked: event.target.checked })} />
         이전 계산 단계 끝 코 수 이어받기
@@ -133,7 +147,8 @@ export function SizingStageEditor({ stage, change, method, first, baseRepeat, or
         <fieldset key={index} className="grid min-w-0 gap-2 rounded-lg border border-line p-2 sm:grid-cols-3">
           <legend className="px-1 text-sm font-bold">{index + 1}단</legend>
           <label>코 수
-            <input required type="number" min={1} max={10000} value={row.count || ''}
+            <input required type="number" min={1} max={10000} value={(fixedStart && index === 0 ? stage.start : row.count) || ''}
+              readOnly={fixedStart && index === 0}
               onChange={(event) => changeRound(index, { count: Number(event.target.value) })} />
           </label>
           <label>유형

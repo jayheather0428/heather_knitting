@@ -67,11 +67,7 @@ function parseSizingConfig(value: unknown, stepCount: number) {
   const method = sizingOption(config.method, ['free', 'magic-ring', 'chain', 'flat'], '뜨는 방식')
   if (method === 'free') return null
   const stitch = sizingOption(config.stitch, ['single', 'half-double', 'double'], '뜨기 기법')
-  const ringStart = sizingNumber(config.ringStart, '매직링 시작 코', 6, 12, 0)
-  if (method === 'magic-ring' &&
-      !(stitch === 'single' ? ringStart === 6 : stitch === 'double' ? ringStart === 12 : ringStart >= 8 && ringStart <= 10)) {
-    throw new BadRequestException('뜨기 기법에 맞는 매직링 시작 코를 선택해 주세요.')
-  }
+  const ringStart = sizingNumber(config.ringStart, '매직링 시작 코', 2, 10000, 0)
   if (!Array.isArray(config.stages) || config.stages.length !== stepCount || !config.stages.some(Boolean)) {
     throw new BadRequestException('사이즈 조절에 쓸 계산 단계를 한 개 이상 입력해 주세요.')
   }
@@ -91,12 +87,18 @@ function parseSizingConfig(value: unknown, stepCount: number) {
     }
     const setSize = sizingNumber(stage.setSize, '반복 세트 단 수', 1, stage.rounds.length, 0)
     if (stage.rounds.length % setSize) throw new BadRequestException('단 수를 반복 세트 크기의 배수로 맞춰 주세요.')
+    if (stage.preserveDescription !== undefined && typeof stage.preserveDescription !== 'boolean') {
+      throw new BadRequestException('원본 단 설명 사용 값을 확인해 주세요.')
+    }
     return {
       start,
       linked: stage.linked,
       offset: sizingNumber(stage.offset, '남기는 코 수', 0, 9999, 0),
       offsetResponse: sizingOption(stage.offsetResponse, responses, '남기는 코의 크기 반응'),
       setSize,
+      preserveDescription: stage.preserveDescription === true,
+      stitchesPerCell: stage.stitchesPerCell == null ? undefined
+        : sizingNumber(stage.stitchesPerCell, '1칸당 코 수', 1, 100, 0),
       rounds: stage.rounds.map((value) => {
         const round = record(value)
         if (typeof round.ends !== 'boolean') throw new BadRequestException('양끝 줄임 값을 확인해 주세요.')

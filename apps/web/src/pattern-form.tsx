@@ -201,26 +201,29 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
     sending.current = true
     setError('')
     try {
+      const calculationStages = steps.map(({ sizing: stage }, index) => {
+        if (sizing.method === 'free' || !stage) return null
+        if (index !== firstCalculation) return stage
+        if (sizing.method !== 'magic-ring') return { ...stage, linked: false }
+        return {
+          ...stage, linked: false, start: sizing.ringStart,
+          rounds: stage.rounds.map((row, position) => position === 0 ? { ...row, count: sizing.ringStart } : row),
+        }
+      })
       const body = new FormData()
       body.set('pattern', JSON.stringify({
         title: title.trim(),
         stitchGlossary: stitchGlossary.trim() || null,
         hookSizeMm: Number(hookSizeMm),
         baseYarnWeightG: yarnWeight === '' ? null : Number(yarnWeight),
-        sizingConfig: sizing.method === 'free' ? null : {
-          ...sizing,
-          stages: steps.map((step, index) => step.sizing ? {
-            ...step.sizing,
-            linked: index !== firstCalculation && step.sizing.linked,
-            start: index === firstCalculation && sizing.method === 'magic-ring' ? sizing.ringStart : step.sizing.start,
-          } : null),
-        },
+        sizingConfig: sizing.method === 'free' ? null : { ...sizing, stages: calculationStages },
         gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge),
-        steps: steps.map((step) => {
-          if (sizing.method !== 'free' && step.sizing) {
+        steps: steps.map((step, stepIndex) => {
+          const calculation = calculationStages[stepIndex]
+          if (calculation) {
             return {
               title: step.title.trim(), description: step.description.trim(),
-              rounds: step.sizing.rounds.map((row, index) => ({
+              rounds: calculation.rounds.map((row, index) => ({
                 label: index + 1 + '단',
                 description: step.rounds[index]?.description.trim() || '총 ' + row.count + '코',
                 color: step.rounds[index]?.color?.trim() || null,

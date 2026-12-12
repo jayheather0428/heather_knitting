@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearch
 import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern } from './patterns-api'
 import type { ResizedRound } from './pattern-resize'
+import { formatRoundCount } from './pattern-resize'
 import { patternColorHex } from './pattern-colors'
 import { usePatternProgress } from './pattern-progress'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
@@ -263,7 +264,8 @@ function PatternSteps({ pattern, calculated, scale }: {
                             {round.color && <RoundColor name={round.color} />}
                             {round.result && <span className="text-xs font-bold text-accent-dark">
                               {scale !== 1 && round.result.original !== round.result.count
-                                ? round.result.original + '코 → ' + round.result.count + '코' : round.result.count + '코'}
+                                && formatRoundCount(round.result.original, round.result.stitchesPerCell) + ' → '}
+                              {formatRoundCount(round.result.count, round.result.stitchesPerCell)}
                             </span>}
                             {current === round.id && <span className="text-xs font-bold text-accent-dark" aria-current="step">현재 단</span>}
                           </span>

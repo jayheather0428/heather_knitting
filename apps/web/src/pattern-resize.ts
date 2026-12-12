@@ -18,6 +18,8 @@ export type SizingStage = {
   offset: number
   offsetResponse: Response
   setSize: number
+  preserveDescription?: boolean
+  stitchesPerCell?: number
   rounds: SizingRound[]
 }
 export type SizingConfig = {
@@ -32,7 +34,7 @@ export type SizingConfig = {
   stages: (SizingStage | null)[]
 }
 
-export const ringStarts = { single: 6, 'half-double': 8, double: 12 } as const
+export const stitchRepeats = { single: 6, 'half-double': 8, double: 12 } as const
 export const stitchNames = { single: '짧은뜨기', 'half-double': '긴뜨기', double: '한길긴뜨기' } as const
 export const defaultSizing: SizingConfig = {
   method: 'free', stitch: 'double', ringStart: 12, repeat: 12, rowGauge: null, strands: 1,
@@ -57,7 +59,43 @@ export function generateSizingRounds(start: number, count: number, type: RoundTy
   }))
 }
 
-export type ResizedRound = PatternRound & { count: number; original: number; warning?: string }
+export type ResizedRound = PatternRound & { count: number; original: number; stitchesPerCell?: number; warning?: string }
+
+function commonMultiple(first: number, second: number) {
+  let a = first
+  let b = second
+  while (b) [a, b] = [b, a % b]
+  return first / a * second
+}
+
+export function formatRoundCount(count: number, stitchesPerCell?: number) {
+  if (stitchesPerCell == null) return count + '코'
+  const cells = Math.floor(count / stitchesPerCell)
+  const remaining = count % stitchesPerCell
+  return cells ? cells + '칸 · ' + count + '코' + (remaining ? ' (' + remaining + '코 남음)' : '') : count + '코'
+}
+
+function resizeDescription(description: string, original: number, count: number, stitchesPerCell?: number) {
+  if (original === count) return description
+  const cells = stitchesPerCell == null ? null : original / stitchesPerCell
+  const resizedCells = stitchesPerCell == null ? null : Math.floor(count / stitchesPerCell)
+  const leftover = stitchesPerCell == null ? 0 : count % stitchesPerCell
+  return description
+    .replace(/(?<![\d.,])(총\s*)?(\d+)(\s*)(코|칸)(?!바늘|씩|마다|당)/gu, (match, total, digits, space, unit) => {
+      const quantity = Number(digits)
+      if (unit === '코') return total || quantity === original ? (total ?? '') + count + space + unit : match
+      if (cells != null && resizedCells != null) {
+        if (!total && quantity !== cells) return match
+        const amount = leftover ? resizedCells + space + unit + ' + ' + leftover + '코' : resizedCells + space + unit
+        return (total ?? '') + amount
+      }
+      return total || quantity > 1
+        ? (total ?? '') + Math.max(1, Math.round(quantity * count / original)) + space + unit
+        : match
+    })
+    .replace(/(×\s*)(\d+)(?![\d.,]|\s*[코칸])/gu, (match, prefix, digits) =>
+      resizedCells != null && !leftover && Number(digits) === cells ? prefix + resizedCells : match)
+}
 
 function routine(previous: number, count: number, stitch: string, ends: boolean) {
   const delta = count - previous
@@ -113,6 +151,8 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
     const linkedStart = stage.linked && previousEnd != null ? Math.max(1, previousEnd - offset) : null
     const chain = first && config.method === 'chain'
     const circle = first && config.method === 'magic-ring'
+    const preserveDescription = stage.preserveDescription === true
+    const stitchesPerCell = preserveDescription ? stage.stitchesPerCell : undefined
     const start = circle ? config.ringStart : chain ? Math.max(3, scaled(stage.start, scale, source[0].response)) * 2
       : linkedStart ?? Math.max(1, scaled(source[0].count, scale, source[0].response))
     const crown = circle && source.some(({ type }) => type === 'increase') &&
@@ -122,14 +162,18 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
     let previous = start
     function makeRow(sourceIndex: number, count: number, position: number, instruction: string) {
       const entry = source[sourceIndex]
-      const warning = entry.exception || (!instruction ? '자동으로 배분하기 어려운 단이에요. 원본을 확인해 주세요.' : undefined)
+      const written = original[sourceIndex]?.description
+      const preserved = preserveDescription && written?.trim() ? written : undefined
+      const originalCount = preserved && circle && sourceIndex === 0 ? start : entry.count
+      const warning = entry.exception || (!instruction && !preserved ? '자동으로 배분하기 어려운 단이에요. 원본을 확인해 주세요.' : undefined)
       const result: ResizedRound = {
-        label: position + 1 + '단', count, original: entry.count,
+        label: position + 1 + '단', count, original: originalCount, stitchesPerCell,
         color: original[sourceIndex]?.color ?? null,
-        description: warning ? original[sourceIndex]?.description || instruction || entry.count + '코' : instruction,
+        description: warning ? written || instruction || originalCount + '코'
+          : preserved ? resizeDescription(preserved, originalCount, count, stitchesPerCell) : instruction,
         warning,
       }
-      if (warning) result.count = entry.count
+      if (warning) result.count = originalCount
       previous = result.count
       return result
     }
@@ -137,7 +181,7 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
     let rounds: ResizedRound[]
     if (crown && scale !== 1) {
       const reach = Math.max(...source.map(({ count }) => count))
-      const increment = config.repeat
+      const increment = stitchesPerCell ? commonMultiple(config.repeat, stitchesPerCell) : config.repeat
       const desired = scaled(reach, scale, 'full')
       const final = start + Math.max(0, Math.round((desired - start) / increment)) * increment
       rounded ||= final !== desired
@@ -163,8 +207,9 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
         let count = position === 0 ? start : Math.max(1, (row.response === 'fixed' ? 0 : linkedStart ?? 0) + scaled(
           linkedStart == null || row.response === 'fixed' ? row.count : row.count - source[0].count, scale, row.response,
         ))
-        if (position > 0 && row.type !== 'straight' && row.response !== 'fixed' && scale !== 1) {
-          const repeat = row.repeat || config.repeat
+        if (scale !== 1 && row.response !== 'fixed' && (position > 0 || !circle && !chain && linkedStart == null)) {
+          const rowRepeat = position > 0 && row.type !== 'straight' ? row.repeat || config.repeat : 1
+          const repeat = stitchesPerCell ? commonMultiple(rowRepeat, stitchesPerCell) : rowRepeat
           const adjusted = Math.max(repeat, Math.round(count / repeat) * repeat)
           rounded ||= count !== adjusted
           if (count !== adjusted) adjustedCount = adjusted
