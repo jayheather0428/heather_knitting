@@ -38,6 +38,7 @@ export class PatternsService {
         p.stitch_glossary AS "stitchGlossary",
         p.hook_size_mm::double precision AS "hookSizeMm",
         p.base_yarn_weight_g::double precision AS "baseYarnWeightG",
+        p.sizing_config AS "sizingConfig",
         p.base_stitch_count AS "baseStitchCount",
         p.gauge_stitches_per_10cm::double precision AS "gaugeStitchesPer10cm",
         ARRAY(SELECT description FROM public.knitting_pattern_steps WHERE pattern_id = p.id ORDER BY position) AS steps,
@@ -83,10 +84,10 @@ export class PatternsService {
         const pattern = edit ? await this.update(client, draft, edit) : {
           id: (await client.query<{ id: string }>(
             `INSERT INTO public.knitting_patterns
-              (title, stitch_glossary, hook_size_mm, base_stitch_count, gauge_stitches_per_10cm, base_yarn_weight_g)
-              VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+              (title, stitch_glossary, hook_size_mm, base_stitch_count, gauge_stitches_per_10cm, base_yarn_weight_g, sizing_config)
+              VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
             [draft.title, draft.stitchGlossary, draft.hookSizeMm, draft.baseStitchCount,
-              draft.gaugeStitchesPer10cm, draft.baseYarnWeightG],
+              draft.gaugeStitchesPer10cm, draft.baseYarnWeightG, draft.sizingConfig],
           )).rows[0].id,
           imageOffset: 0,
           removed: [],
@@ -135,8 +136,11 @@ export class PatternsService {
   private async update(
     client: PoolClient, draft: Draft, { id, revision, retainedImages }: Edit,
   ) {
-    const { title, stitchGlossary, hookSizeMm, baseStitchCount, gaugeStitchesPer10cm, baseYarnWeightG } = draft
+    const { title, stitchGlossary, hookSizeMm, baseStitchCount, gaugeStitchesPer10cm, baseYarnWeightG, sizingConfig } = draft
     const pattern = await this.lockPattern(client, id, revision)
+    if (sizingConfig === undefined && pattern.sizing_config != null) {
+      throw new ConflictException('사이즈 계산 도안을 수정하려면 페이지를 새로 열어 주세요.')
+    }
     if (hookSizeMm === undefined && pattern.hook_size_mm === null) {
       throw new BadRequestException('코바늘 굵기(mm)를 입력해 주세요.')
     }
@@ -156,12 +160,14 @@ export class PatternsService {
         hook_size_mm = COALESCE($5, hook_size_mm),
         base_stitch_count = $6,
         gauge_stitches_per_10cm = CASE WHEN $7 THEN $8 ELSE gauge_stitches_per_10cm END,
-        base_yarn_weight_g = CASE WHEN $9 THEN $10 ELSE base_yarn_weight_g END
+        base_yarn_weight_g = CASE WHEN $9 THEN $10 ELSE base_yarn_weight_g END,
+        sizing_config = CASE WHEN $11 THEN $12 ELSE sizing_config END
       WHERE id = $1
     `, [
       id, title, stitchGlossary !== undefined, stitchGlossary, hookSizeMm, baseStitchCount,
       gaugeStitchesPer10cm !== undefined, gaugeStitchesPer10cm,
       baseYarnWeightG !== undefined, baseYarnWeightG,
+      sizingConfig !== undefined, sizingConfig,
     ])
     await client.query('DELETE FROM public.knitting_pattern_steps WHERE pattern_id = $1', [id])
     await client.query('DELETE FROM public.knitting_pattern_materials WHERE pattern_id = $1', [id])
@@ -177,8 +183,8 @@ export class PatternsService {
   }
 
   private async lockPattern(client: PoolClient, id: string, revision: string) {
-    const { rows: [pattern] } = await client.query<{ revision: string; hook_size_mm: string | null }>(
-      'SELECT xmin::text AS revision, hook_size_mm FROM public.knitting_patterns WHERE id = $1 FOR UPDATE', [id],
+    const { rows: [pattern] } = await client.query<{ revision: string; hook_size_mm: string | null; sizing_config: object | null }>(
+      'SELECT xmin::text AS revision, hook_size_mm, sizing_config FROM public.knitting_patterns WHERE id = $1 FOR UPDATE', [id],
     )
     if (!pattern) throw new NotFoundException('도안을 찾을 수 없습니다.')
     if (pattern.revision !== revision) {

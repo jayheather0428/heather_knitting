@@ -1,9 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import libraryPhoto from './assets/knitting-library.webp'
 import type { Pattern } from './patterns-api'
-import type { PatternNumber, PatternNumberPreview } from './pattern-numbers'
-import { numbersIn } from './pattern-numbers'
+import type { ResizedRound } from './pattern-resize'
 import { patternColorHex } from './pattern-colors'
 import { usePatternProgress } from './pattern-progress'
 import { formatDate, imageUrl, patternPath } from './patterns-api'
@@ -167,31 +166,6 @@ function DeletePatternDialog({ pattern, close }: { pattern: Pattern; close: () =
   )
 }
 
-const formatStepNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 3 })
-
-function StepText({ text, numbers, preview }: {
-  text: string
-  numbers?: PatternNumber[]
-  preview: PatternNumberPreview | null
-}) {
-  if (!preview || !numbers?.length) return text
-  return (
-    <>
-      {numbers.map((number, index) => (
-        <Fragment key={number.start}>
-          {text.slice(numbers[index - 1]?.end ?? 0, number.start)}
-          <span className="inline-flex items-baseline gap-1 rounded-md bg-accent-soft px-1 text-accent-dark">
-            <span>(<span className="sr-only">원본 </span>{text.slice(number.start, number.end)}</span>
-            <span aria-hidden="true">→</span>
-            <span><span className="sr-only">변경 </span><strong>{formatStepNumber.format(preview.adjustNumber(number))}</strong>)</span>
-          </span>
-        </Fragment>
-      ))}
-      {text.slice(numbers.at(-1)?.end ?? 0)}
-    </>
-  )
-}
-
 function RoundColor({ name }: { name: string }) {
   const hex = patternColorHex(name)
   return (
@@ -202,7 +176,11 @@ function RoundColor({ name }: { name: string }) {
   )
 }
 
-function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: PatternNumberPreview | null; scale: number }) {
+function PatternSteps({ pattern, calculated, scale }: {
+  pattern: Pattern
+  calculated: (ResizedRound[] | null)[] | null
+  scale: number
+}) {
   const storageKey = 'heather-pattern-progress:' + pattern.id + ':' + scale
   const { checked, toggle, reset } = usePatternProgress(storageKey)
   const steps = pattern.steps.map((description, index) => {
@@ -212,7 +190,11 @@ function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: 
       ...detail,
       title,
       id: 'step:' + index + ':' + title,
-      rounds: detail.rounds.map((round, position) => ({ ...round, id: 'round:' + index + ':' + position + ':' + round.label })),
+      rounds: (calculated?.[index] ?? detail.rounds).map((round, position) => ({
+        ...round,
+        result: calculated?.[index]?.[position],
+        id: 'round:' + index + ':' + position + ':' + round.label,
+      })),
     }
   })
   const currentRound = steps.flatMap(({ rounds }) => rounds).find(({ id }) => !checked.has(id))
@@ -220,11 +202,7 @@ function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: 
 
   return (
     <>
-      {preview && (
-        <p className="mt-4 rounded-2xl bg-field p-3.5 text-sm leading-relaxed text-muted sm:p-4" role="status">
-          단계 제목과 설명을 비례 조정했어요. 단수는 그대로 두고, 나머지 숫자는 원본 → 변경으로 표시했어요.
-        </p>
-      )}
+
       <div className="mt-4 flex items-center justify-end gap-3">
         {current == null && <p className="text-sm font-bold text-accent-dark" role="status">모두 완료했어요.</p>}
         <button type="button" className="button button--quiet" disabled={!checked.size} onClick={reset}>진행 초기화</button>
@@ -241,18 +219,18 @@ function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: 
                   <input type="checkbox" className="size-4 shrink-0 self-center accent-accent" checked={group.every((entry) => checked.has(entry))}
                     aria-label={title + ' 단계 완료'} onChange={(event) => toggle(group, event.target.checked)} />
                   <h3 className="font-extrabold tracking-tight wrap-anywhere">
-                    <StepText text={title} numbers={preview?.titles[index]} preview={preview} />
+{title}
                   </h3>
-                  {count != null && (
+                  {count != null && !calculated?.[index] && (
                     <span className="text-xs font-bold text-accent">
-                      {count.toLocaleString('ko-KR')}{preview && ' → ' + preview.adjustCount(count).toLocaleString('ko-KR')}코
+                      {count.toLocaleString('ko-KR')}코
                     </span>
                   )}
                   {current === id && <span className="text-xs font-bold text-accent-dark">현재 단계</span>}
                 </div>
                 {description && (
                   <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-                    <StepText text={description} numbers={preview ? numbersIn(description) : undefined} preview={preview} />
+{description}
                   </p>
                 )}
                 {rounds.length > 0 && (
@@ -267,11 +245,18 @@ function PatternSteps({ pattern, preview, scale }: { pattern: Pattern; preview: 
                               onChange={(event) => toggle([round.id], event.target.checked)} />
                             <span className="font-bold">{round.label}</span>
                             {round.color && <RoundColor name={round.color} />}
+                            {round.result && <span className="text-xs font-bold text-accent-dark">
+                              {scale !== 1 && round.result.original !== round.result.count
+                                ? round.result.original + '코 → ' + round.result.count + '코' : round.result.count + '코'}
+                            </span>}
                             {current === round.id && <span className="text-xs font-bold text-accent-dark" aria-current="step">현재 단</span>}
                           </span>
                           <span className="mt-1.5 block text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-                            <StepText text={round.description} numbers={preview ? numbersIn(round.description) : undefined} preview={preview} />
+{round.description}
                           </span>
+                          {round.result?.warning && <span className="mt-1 block text-xs font-semibold text-error">
+                            {round.result.warning} · 원본 단 안내를 표시했어요.
+                          </span>}
                         </label>
                       </li>
                     ))}
@@ -322,7 +307,8 @@ export function PatternDetail() {
           <section className="detail-section">
             <h2>준비물</h2>
             <p className="mt-3 text-sm text-muted">
-              코바늘 {pattern.hookSizeMm == null ? '굵기 미등록' : <strong className="font-bold text-ink">{pattern.hookSizeMm} mm</strong>}
+              {pattern.sizingConfig?.recommendedHook ? '코바늘 권장 ' + pattern.sizingConfig.recommendedHook + ' · 기준 ' : '코바늘 '}
+              {pattern.hookSizeMm == null ? '굵기 미등록' : <strong className="font-bold text-ink">{pattern.hookSizeMm} mm</strong>}
             </p>
             {pattern.materials.length > 0 && (
               <ul className="mt-4 divide-y divide-line">
@@ -364,7 +350,7 @@ export function PatternDetail() {
               </div>
             )}
             <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern}
-              renderSteps={(preview, scale) => <PatternSteps key={pattern.id + ':' + scale} pattern={pattern} preview={preview} scale={scale} />} />
+              renderSteps={(calculated, scale) => <PatternSteps key={pattern.id + ':' + scale} pattern={pattern} calculated={calculated} scale={scale} />} />
           </section>
         </article>
       )}

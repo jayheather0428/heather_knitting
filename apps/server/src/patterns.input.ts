@@ -50,8 +50,78 @@ function parseRound(value: unknown) {
   }
 }
 
+function sizingOption<const T extends string>(value: unknown, choices: readonly T[], field: string): T {
+  if (typeof value !== 'string' || !choices.some((choice) => choice === value)) {
+    throw new BadRequestException(field + ' 값이 올바르지 않습니다.')
+  }
+  return value as T
+}
+
+function sizingText(value: unknown, field: string, max: number) {
+  return value == null || value === '' ? '' : text(value, field, max)
+}
+
+function parseSizingConfig(value: unknown, stepCount: number) {
+  if (value == null) return value
+  const config = record(value)
+  const method = sizingOption(config.method, ['free', 'magic-ring', 'chain', 'flat'], '뜨는 방식')
+  if (method === 'free') return null
+  const stitch = sizingOption(config.stitch, ['single', 'half-double', 'double'], '뜨기 기법')
+  const ringStart = sizingNumber(config.ringStart, '매직링 시작 코', 6, 12, 0)
+  if (method === 'magic-ring' &&
+      !(stitch === 'single' ? ringStart === 6 : stitch === 'double' ? ringStart === 12 : ringStart >= 8 && ringStart <= 10)) {
+    throw new BadRequestException('뜨기 기법에 맞는 매직링 시작 코를 선택해 주세요.')
+  }
+  if (!Array.isArray(config.stages) || config.stages.length !== stepCount || !config.stages.some(Boolean)) {
+    throw new BadRequestException('사이즈 조절에 쓸 계산 단계를 한 개 이상 입력해 주세요.')
+  }
+  const responses = ['full', 'gentle', 'fixed'] as const
+  const strands = sizingNumber(config.strands, '합사 겹 수', 1, 10, 0)
+  let hasPrevious = false
+  const stages = config.stages.map((value) => {
+    if (value == null) return null
+    const stage = record(value)
+    const start = sizingNumber(stage.start, '시작 코', method === 'chain' && !hasPrevious ? 3 : 1, 10000, 0)
+    if (typeof stage.linked !== 'boolean' || stage.linked && !hasPrevious) {
+      throw new BadRequestException('이전 계산 단계가 있는 경우에만 코 수를 이어받을 수 있습니다.')
+    }
+    hasPrevious = true
+    if (!Array.isArray(stage.rounds) || stage.rounds.length < 1 || stage.rounds.length > 100) {
+      throw new BadRequestException('계산 단계에는 1~100개의 단을 입력해 주세요.')
+    }
+    const setSize = sizingNumber(stage.setSize, '반복 세트 단 수', 1, stage.rounds.length, 0)
+    if (stage.rounds.length % setSize) throw new BadRequestException('단 수를 반복 세트 크기의 배수로 맞춰 주세요.')
+    return {
+      start,
+      linked: stage.linked,
+      offset: sizingNumber(stage.offset, '남기는 코 수', 0, 9999, 0),
+      offsetResponse: sizingOption(stage.offsetResponse, responses, '남기는 코의 크기 반응'),
+      setSize,
+      rounds: stage.rounds.map((value) => {
+        const round = record(value)
+        if (typeof round.ends !== 'boolean') throw new BadRequestException('양끝 줄임 값을 확인해 주세요.')
+        return {
+          count: sizingNumber(round.count, '단 코 수', 1, 10000, 0),
+          type: sizingOption(round.type, ['increase', 'straight', 'decrease'], '단 유형'),
+          repeat: sizingNumber(round.repeat, '단 반복 배수', 0, 100, 0),
+          ends: round.ends,
+          response: sizingOption(round.response, responses, '크기 반응'),
+          exception: sizingText(round.exception, '예외 메모', 500),
+        }
+      }),
+    }
+  })
+  return {
+    method, stitch, ringStart, strands, stages,
+    repeat: sizingNumber(config.repeat, '기본 반복 배수', 1, 100, 0),
+    rowGauge: config.rowGauge == null ? null : sizingNumber(config.rowGauge, '단 게이지', 1, 200, 2),
+    yarnHookMm: strands === 1 ? null : sizingNumber(config.yarnHookMm, '합사 굵기의 권장 바늘(mm)', 1.4, 15, 2),
+    recommendedHook: sizingText(config.recommendedHook, '권장 코바늘 범위', 120),
+  }
+}
+
 function parseDraft({
-  title, steps, materials, stitchGlossary, hookSizeMm, gaugeStitchesPer10cm, baseYarnWeightG,
+  title, steps, materials, stitchGlossary, hookSizeMm, gaugeStitchesPer10cm, baseYarnWeightG, sizingConfig,
 }: Record<string, unknown>, requireHook: boolean) {
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > 30) {
     throw new BadRequestException('설명은 1~30단계까지 등록할 수 있습니다.')
@@ -83,6 +153,7 @@ function parseDraft({
     stitchGlossary: glossary == null ? glossary : text(glossary, '뜨개 기호·용어', 4000),
     hookSizeMm: !requireHook && hookSizeMm === undefined
       ? undefined : sizingNumber(hookSizeMm, '코바늘 굵기(mm)', 0.5, 30, 2),
+    sizingConfig: parseSizingConfig(sizingConfig, steps.length),
     baseYarnWeightG: baseYarnWeightG == null
       ? baseYarnWeightG : sizingNumber(baseYarnWeightG, '기준 실 무게(g)', 0.01, 100000, 2),
     baseStitchCount: parsedSteps.find(({ stitchCount }) => stitchCount !== null)?.stitchCount ?? null,

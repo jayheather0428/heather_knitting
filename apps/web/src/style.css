@@ -96,10 +96,10 @@
   .form-section h2, .detail-section h2 { @apply text-lg font-extrabold tracking-[-.035em] sm:text-xl; }
   .form-section label:not(.button), .sizing-section label { @apply text-[.82rem] font-bold text-ink; }
   .form-section .field-title, .form-section h2 label { @apply text-lg font-extrabold; }
-  .form-section input:not([type=file]), .form-section textarea, .sizing-section input, .sizing-section select, .admin-password input {
+  .form-section input:not([type=file]):not([type=checkbox]), .form-section textarea, .form-section select, .sizing-section input, .sizing-section select, .admin-password input {
     @apply mt-2 block w-full rounded-xl border border-transparent bg-field px-3.5 py-3 text-base font-medium text-ink placeholder:text-[#6b748a] focus:border-accent/55 focus:bg-paper focus:outline-hidden;
   }
-  .form-section input:not([type=file]):focus-visible, .form-section textarea:focus-visible, .sizing-section input:focus-visible, .sizing-section select:focus-visible, .admin-password input:focus-visible {
+  .form-section input:not([type=file]):not([type=checkbox]):focus-visible, .form-section textarea:focus-visible, .form-section select:focus-visible, .sizing-section input:focus-visible, .sizing-section select:focus-visible, .admin-password input:focus-visible {
     @apply ring-2 ring-accent/25;
   }
   .form-section textarea { @apply min-h-24 resize-y; }

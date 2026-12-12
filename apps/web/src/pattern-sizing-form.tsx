@@ -1,0 +1,178 @@
+import { useState } from 'react'
+import {
+  defaultRound, generateSizingRounds, ringStarts, stitchNames,
+} from './pattern-resize'
+import type { Response, RoundType, SizingConfig, SizingMethod, SizingRound, SizingStage, Stitch } from './pattern-resize'
+import type { PatternRound } from './patterns-api'
+
+const methods = { free: '기타(자유)', 'magic-ring': '매직링', chain: '사슬', flat: '평면' } as const
+const types = { increase: '늘림', straight: '직선', decrease: '줄임' } as const
+const responses = { full: '전체 비례', gentle: '완만 비례', fixed: '완전 고정' } as const
+
+export function SizingSettings({ config, change }: { config: SizingConfig; change: (value: SizingConfig) => void }) {
+  function update(value: Partial<SizingConfig>) { change({ ...config, ...value }) }
+  return (
+    <section className="form-section">
+      <h2>사이즈 조절 설정</h2>
+      <label className="mt-3 block">뜨는 방식
+        <select aria-label="뜨는 방식" value={config.method} onChange={(event) => update({ method: event.target.value as SizingMethod })}>
+          {Object.entries(methods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      {config.method !== 'free' && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label>뜨기 기법
+            <select aria-label="뜨기 기법" value={config.stitch} onChange={(event) => {
+              const stitch = event.target.value as Stitch
+              update({ stitch, ringStart: ringStarts[stitch], repeat: ringStarts[stitch] })
+            }}>
+              {Object.entries(stitchNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          {config.method === 'magic-ring' && <label>매직링 시작 코
+            <select aria-label="매직링 시작 코" value={config.ringStart} onChange={(event) => update({ ringStart: Number(event.target.value) })}>
+              {(config.stitch === 'half-double' ? [8, 9, 10] : [ringStarts[config.stitch]]).map((count) =>
+                <option key={count} value={count}>{count}코</option>)}
+            </select>
+          </label>}
+          <label>기본 반복 배수
+            <input type="number" min={1} max={100} required value={config.repeat || ''}
+              onChange={(event) => update({ repeat: Number(event.target.value) })} />
+          </label>
+          <label>단 게이지 (10 cm당 단 수)
+            <input type="number" min={1} max={200} step={0.01} value={config.rowGauge ?? ''}
+              onChange={(event) => update({ rowGauge: event.target.value ? Number(event.target.value) : null })} />
+          </label>
+          <label>권장 코바늘 범위
+            <input maxLength={120} placeholder="예: 2.5~3.0 mm" value={config.recommendedHook}
+              onChange={(event) => update({ recommendedHook: event.target.value })} />
+          </label>
+          <label>합사 겹 수
+            <input type="number" min={1} max={10} required value={config.strands || ''}
+              onChange={(event) => update({ strands: Number(event.target.value) })} />
+          </label>
+          {config.strands > 1 && <label>합사한 실 굵기의 권장 바늘 (mm)
+            <input type="number" min={1.4} max={15} step={0.01} required value={config.yarnHookMm ?? ''}
+              onChange={(event) => update({ yarnHookMm: event.target.value ? Number(event.target.value) : null })} />
+          </label>}
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function SizingStageEditor({ stage, change, method, first, baseRepeat, originals, changeOriginal, removeOriginal }: {
+  stage: SizingStage
+  change: (value: SizingStage) => void
+  method: SizingMethod
+  first: boolean
+  baseRepeat: number
+  originals: PatternRound[]
+  changeOriginal: (index: number, values: Partial<PatternRound>) => void
+  removeOriginal: (index: number) => void
+}) {
+  const [rowCount, setRowCount] = useState(1)
+  const [rowType, setRowType] = useState<RoundType>('straight')
+  const [rowRepeat, setRowRepeat] = useState(baseRepeat)
+  const [generated, setGenerated] = useState(false)
+  const fixedStart = first && method === 'magic-ring'
+  function update(values: Partial<SizingStage>) { change({ ...stage, ...values }) }
+  function changeRound(index: number, values: Partial<SizingRound>) {
+    update({ rounds: stage.rounds.map((row, position) => position === index ? { ...row, ...values } : row) })
+  }
+
+  return (
+    <div className="mt-4 grid gap-3 rounded-xl border border-line p-3">
+      {!first && <label className="flex items-center gap-2">
+        <input className="size-4! w-4!" type="checkbox" checked={stage.linked} onChange={(event) => update({ linked: event.target.checked })} />
+        이전 계산 단계 끝 코 수 이어받기
+      </label>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label>{first && method === 'chain' ? '시작 사슬 코 수' : fixedStart ? '매직링 시작 코 수' : '자동 생성 시작 코 수'}
+          <input required type="number" value={stage.start || ''} min={first && method === 'chain' ? 3 : 1} max={10000}
+            readOnly={fixedStart} onChange={(event) => update({ start: Number(event.target.value) })} />
+        </label>
+        <label>반복 세트 단 수
+          <input required type="number" min={1} max={100} value={stage.setSize || ''}
+            onChange={(event) => update({ setSize: Number(event.target.value) })} />
+        </label>
+        {stage.linked && <>
+          <label>이전 단계에서 남기는 코
+            <input required type="number" min={0} max={9999} value={stage.offset}
+              onChange={(event) => update({ offset: Number(event.target.value) })} />
+          </label>
+          <label>남기는 코의 크기 반응
+            <select aria-label="남기는 코의 크기 반응" value={stage.offsetResponse} onChange={(event) => update({ offsetResponse: event.target.value as Response })}>
+              {Object.entries(responses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        </>}
+      </div>
+      <div className="grid items-end gap-2 sm:grid-cols-4">
+        <label>생성할 단 수
+          <input type="number" min={1} max={100} value={rowCount || ''} onChange={(event) => setRowCount(Number(event.target.value))} />
+        </label>
+        <label>생성 유형
+          <select aria-label="생성 유형" value={rowType} onChange={(event) => setRowType(event.target.value as RoundType)}>
+            {Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label>생성 반복 배수
+          <input type="number" min={1} max={100} value={rowRepeat || ''} onChange={(event) => setRowRepeat(Number(event.target.value))} />
+        </label>
+        <button type="button" className="button button--secondary"
+          disabled={!Number.isInteger(rowCount) || rowCount < 1 || rowCount > 100 || !Number.isInteger(rowRepeat) || rowRepeat < 1 || rowRepeat > 100}
+          onClick={() => {
+            const start = first && method === 'chain' ? stage.start * 2 : stage.start
+            update({ rounds: generateSizingRounds(start, rowCount, rowType, rowRepeat) })
+            setGenerated(true)
+          }}>단 자동 생성</button>
+      </div>
+      {generated && <p className="text-xs text-muted" role="status">지정한 규칙으로 단을 채웠어요.</p>}
+      {stage.rounds.map((row, index) => (
+        <fieldset key={index} className="grid min-w-0 gap-2 rounded-lg border border-line p-2 sm:grid-cols-3">
+          <legend className="px-1 text-sm font-bold">{index + 1}단</legend>
+          <label>코 수
+            <input required type="number" min={1} max={10000} value={row.count || ''}
+              onChange={(event) => changeRound(index, { count: Number(event.target.value) })} />
+          </label>
+          <label>유형
+            <select aria-label="유형" value={row.type} onChange={(event) => changeRound(index, { type: event.target.value as RoundType })}>
+              {Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>반복 배수 (0은 기본값)
+            <input required type="number" min={0} max={100} value={row.repeat}
+              onChange={(event) => changeRound(index, { repeat: Number(event.target.value) })} />
+          </label>
+          <label>크기 반응
+            <select aria-label="크기 반응" value={row.response} onChange={(event) => changeRound(index, { response: event.target.value as Response })}>
+              {Object.entries(responses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>색상 (선택)
+            <input maxLength={60} value={originals[index]?.color ?? ''} onChange={(event) => changeOriginal(index, { color: event.target.value })} />
+          </label>
+          <label className="flex items-center gap-2">
+            <input className="size-4! w-4!" type="checkbox" checked={row.ends} onChange={(event) => changeRound(index, { ends: event.target.checked })} />
+            양끝 줄임
+          </label>
+          <label className="sm:col-span-3">예외 메모
+            <input maxLength={500} value={row.exception} onChange={(event) => changeRound(index, { exception: event.target.value })} />
+          </label>
+          <label className="sm:col-span-3">예외 또는 원본 단 설명 (선택)
+            <textarea maxLength={2000} rows={2} required={Boolean(row.exception.trim())} value={originals[index]?.description ?? ''}
+              onChange={(event) => changeOriginal(index, { description: event.target.value })} />
+          </label>
+          <button type="button" className="text-button justify-self-start" aria-label={(index + 1) + '단 제거'}
+            onClick={() => {
+              update({ rounds: stage.rounds.filter((_, position) => position !== index) })
+              removeOriginal(index)
+            }}>제거</button>
+        </fieldset>
+      ))}
+      <button type="button" className="button button--secondary justify-self-start" disabled={stage.rounds.length >= 100}
+        onClick={() => update({ rounds: [...stage.rounds, { ...defaultRound, count: stage.rounds.at(-1)?.count ?? stage.start }] })}>+ 계산 단 추가</button>
+    </div>
+  )
+}

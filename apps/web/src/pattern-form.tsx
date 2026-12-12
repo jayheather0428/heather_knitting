@@ -3,12 +3,15 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { Pattern, PatternRound } from './patterns-api'
 import { imageUrl, patternPath } from './patterns-api'
+import { SizingSettings, SizingStageEditor } from './pattern-sizing-form'
+import { defaultRound, defaultSizing, defaultStage } from './pattern-resize'
+import type { SizingStage } from './pattern-resize'
 import { splitPatternRounds } from './pattern-rounds'
 import { usePattern, useSavePattern } from './pattern-queries'
 import { PatternEditSkeleton, PatternImage, PendingIndicator, QueryError } from './pattern-loading'
 
 type RoundRow = PatternRound & { key: number }
-type Step = { key: number; title: string; description: string; rounds: RoundRow[] }
+type Step = { key: number; title: string; description: string; rounds: RoundRow[]; sizing?: SizingStage }
 type MaterialRow = { key: number; name: string; details: string }
 type Photo = { key: number; file: File }
 const MAX_IMAGES = 8
@@ -57,11 +60,13 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const [title, setTitle] = useState(pattern?.title ?? '')
   const [hookSizeMm, setHookSizeMm] = useState(String(pattern?.hookSizeMm ?? ''))
   const [yarnWeight, setYarnWeight] = useState(String(pattern?.baseYarnWeightG ?? ''))
+  const [sizing, setSizing] = useState(pattern?.sizingConfig ?? defaultSizing)
   const [gauge, setGauge] = useState(String(pattern?.gaugeStitchesPer10cm ?? ''))
   const [stitchGlossary, setStitchGlossary] = useState(pattern?.stitchGlossary ?? '')
   const [steps, setSteps] = useState<Step[]>(() => pattern?.steps.length
     ? pattern.steps.map((description, key) => ({
         key,
+        sizing: pattern.sizingConfig?.stages[key] ?? undefined,
         description: pattern.stepDetails?.[key]?.description ?? description,
         title: pattern.stepTitles?.[key] ?? (key + 1) + '단계',
         rounds: (pattern.stepDetails?.[key]?.rounds ?? []).map((round, index) => ({ ...round, key: -(index + 1) })),
@@ -79,6 +84,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const [pdfResult, setPdfResult] = useState<{ name: string; notes: string[] }>()
   const importing = useRef(false)
   const pending = saving.isPending
+  const firstCalculation = sizing.method === 'free' ? -1 : steps.findIndex((step) => step.sizing != null)
 
   async function importPdf(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
@@ -165,11 +171,29 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
     setSteps((previous) => previous.map((entry) => entry.key === step.key ? { ...entry, rounds } : entry))
   }
 
+  function setStage(step: Step, value?: SizingStage) {
+    setSteps((previous) => previous.map((entry) => entry.key === step.key ? { ...entry, sizing: value } : entry))
+  }
+
+  function setRoundOriginal(step: Step, index: number, values: Partial<PatternRound>) {
+    const rounds = [...step.rounds]
+    while (rounds.length <= index) {
+      rounds.push({ key: sequence.current++, label: rounds.length + 1 + '단', description: '', color: null })
+    }
+    rounds[index] = { ...rounds[index], ...values }
+    setRounds(step, rounds)
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (sending.current || importing.current) return
-    if (!title.trim() || steps.some((step) => !step.title.trim() || (!step.description.trim() && !step.rounds.length) ||
-      step.rounds.some((round) => !round.label.trim() || !round.description.trim())) ||
+    if (sizing.method !== 'free' && firstCalculation === -1) {
+      setError('사이즈를 조절하려면 계산 단계를 한 개 이상 지정해 주세요.')
+      return
+    }
+    if (!title.trim() || steps.some((step) => !step.title.trim() || (sizing.method !== 'free' && step.sizing
+      ? !step.sizing.rounds.length
+      : (!step.description.trim() && !step.rounds.length) || step.rounds.some((round) => !round.label.trim() || !round.description.trim()))) ||
       materials.some(({ name }) => !name.trim())) {
       setError('도안 제목과 단계 제목, 단계 설명 또는 각 단의 이름과 설명을 입력해 주세요.')
       return
@@ -183,8 +207,26 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
         stitchGlossary: stitchGlossary.trim() || null,
         hookSizeMm: Number(hookSizeMm),
         baseYarnWeightG: yarnWeight === '' ? null : Number(yarnWeight),
+        sizingConfig: sizing.method === 'free' ? null : {
+          ...sizing,
+          stages: steps.map((step, index) => step.sizing ? {
+            ...step.sizing,
+            linked: index !== firstCalculation && step.sizing.linked,
+            start: index === firstCalculation && sizing.method === 'magic-ring' ? sizing.ringStart : step.sizing.start,
+          } : null),
+        },
         gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge),
         steps: steps.map((step) => {
+          if (sizing.method !== 'free' && step.sizing) {
+            return {
+              title: step.title.trim(), description: step.description.trim(),
+              rounds: step.sizing.rounds.map((row, index) => ({
+                label: index + 1 + '단',
+                description: step.rounds[index]?.description.trim() || '총 ' + row.count + '코',
+                color: step.rounds[index]?.color?.trim() || null,
+              })),
+            }
+          }
           const source = step.rounds.length ? step : splitPatternRounds(step.description)
           return {
             title: step.title.trim(),
@@ -287,17 +329,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               onChange={(event) => setTitle(event.target.value)} />
           </section>
 
-          <section className="form-section">
-            <div className="flex items-baseline gap-2">
-              <h2>사이즈 기준</h2>
-              <span className="text-xs font-medium text-muted">선택</span>
-            </div>
-            <label className="mt-4 block sm:max-w-64">
-              실측 게이지 (10 cm당 코 수)
-              <input type="number" inputMode="decimal" min={1} max={200} step={0.01} placeholder="예: 20"
-                value={gauge} onChange={(event) => setGauge(event.target.value)} />
-            </label>
-          </section>
+          <SizingSettings config={sizing} change={setSizing} />
 
           <section className="form-section">
             <div className="flex items-baseline gap-2">
@@ -316,7 +348,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                 onClick={() => setSteps([...steps, { key: sequence.current++, title: '', description: '', rounds: [] }])}>+ 단계 추가</button>
             </div>
             <p className="mt-2 text-sm text-muted">
-              설명에 ‘총 40코’처럼 적으면 사이즈 계산에 쓸 코 수로 자동 저장돼요.
+              계산 단계와 설명 단계를 원하는 순서로 배치할 수 있어요.
             </p>
             {steps.map((step, index) => (
               <div className="mt-4 rounded-2xl border border-line p-3.5 sm:p-4.5" key={step.key}>
@@ -332,11 +364,38 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                   <input placeholder="예: 코 잡기" required maxLength={120} value={step.title}
                     aria-label={(index + 1) + '단계 제목'} onChange={(event) => updateStep(step.key, 'title', event.target.value)} />
                 </label>
+                {sizing.method !== 'free' && <label className="mt-3 block">단계 유형
+                  <select aria-label={(index + 1) + '단계 유형'} value={step.sizing ? 'calculate' : 'describe'}
+                    onChange={(event) => {
+                      if (event.target.value !== 'calculate') {
+                        setStage(step, undefined)
+                        return
+                      }
+                      const start = sizing.method === 'magic-ring' && (firstCalculation < 0 || index < firstCalculation) ? sizing.ringStart : defaultStage.start
+                      setStage(step, { ...defaultStage, start, rounds: step.rounds.map((round) => ({
+                        ...defaultRound,
+                        count: Number(round.description.match(/(?:총\s*)?(\d+)\s*코\s*$/u)?.[1]) || start,
+                      })) })
+                    }}>
+                    <option value="describe">설명 단계</option>
+                    <option value="calculate">계산 단계</option>
+                  </select>
+                </label>}
                 <label className="mt-3 block">
-                  설명
-                  <textarea placeholder="이 단계에서 해야 할 작업을 적어 주세요." rows={3} maxLength={2000} required={!step.rounds.length} value={step.description}
+                  {sizing.method !== 'free' && step.sizing ? '단계 공통 설명 (선택)' : '설명'}
+                  <textarea placeholder="이 단계에서 해야 할 작업을 적어 주세요." rows={3} maxLength={2000}
+                    required={!step.rounds.length && (sizing.method === 'free' || !step.sizing)} value={step.description}
                     aria-label={(index + 1) + '단계 설명'} onChange={(event) => updateStep(step.key, 'description', event.target.value)} />
                 </label>
+                {sizing.method !== 'free' && step.sizing ? (
+                  <SizingStageEditor
+                    stage={index === firstCalculation && sizing.method === 'magic-ring' ? { ...step.sizing, start: sizing.ringStart } : step.sizing}
+                    change={(value) => setStage(step, value)} method={sizing.method} first={index === firstCalculation}
+                    baseRepeat={sizing.repeat} originals={step.rounds}
+                    changeOriginal={(position, values) => setRoundOriginal(step, position, values)}
+                    removeOriginal={(position) => setRounds(step, step.rounds.filter((_, i) => i !== position))}
+                  />
+                ) : <>
                 <div className="mt-4 flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold">단별 설명</h3>
                   <button type="button" className="button button--secondary" disabled={step.rounds.length >= 100}
@@ -373,6 +432,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                     </div>
                   )
                 })}
+                </>}
               </div>
             ))}
           </section>

@@ -1,5 +1,6 @@
 import type { AxiosRequestConfig } from 'axios'
 import { request } from './api-client'
+import type { SizingConfig } from './pattern-resize'
 
 export type PatternSummary = {
   id: string
@@ -21,6 +22,7 @@ export type Pattern = Pick<PatternSummary, 'id' | 'title' | 'createdAt' | 'revis
   baseStitchCount: number | null
   gaugeStitchesPer10cm: number | null
   baseYarnWeightG?: number | null
+  sizingConfig?: SizingConfig | null
   steps: string[]
   stepDetails?: PatternStepDetail[]
   stepTitles?: string[]
