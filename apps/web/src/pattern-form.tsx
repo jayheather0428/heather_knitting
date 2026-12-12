@@ -343,7 +343,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               onChange={(event) => setTitle(event.target.value)} />
           </section>
 
-          <SizingSettings config={sizing} change={setSizing} detectedRepeat={detectedRepeat} />
+          <SizingSettings config={sizing} change={setSizing} detectedRepeat={detectedRepeat} gauge={gauge} changeGauge={setGauge} />
 
           <section className="form-section">
             <div className="flex items-baseline gap-2">

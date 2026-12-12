@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { resizePattern } from './pattern-resize'
-import type { ResizedRound } from './pattern-resize'
+import { resizePattern, stitchNames } from './pattern-resize'
+import type { ResizedRound, Stitch } from './pattern-resize'
 import type { Pattern } from './patterns-api'
 
 const CYC_GUIDE = 'https://craftyarncouncil.com/standards/yarn-weight-system'
+const STITCH_COMPARISON = 'https://crochetcharter.com/tools/crochet-gauge-calculator'
+// Relative horizontal gauges for a 5 mm hook and worsted yarn in the linked sample.
+const referenceStitches = { single: 16, 'half-double': 14, double: 13 }
 const LACE_GUIDELINE = { minMm: 1.4, maxMm: 1.6, minStitches: 32, maxStitches: 42 }
 const HOOK_GUIDELINES = [
   { minMm: 2.25, maxMm: 3.5, minStitches: 21, maxStitches: 32 },
@@ -17,43 +20,40 @@ const HOOK_GUIDELINES = [
 const MIN_REFERENCE_HOOK_MM = LACE_GUIDELINE.minMm
 const MAX_REFERENCE_HOOK_MM = HOOK_GUIDELINES[HOOK_GUIDELINES.length - 1].maxMm
 
-const referenceDescriptions = {
-  lace: '레이스용 한길긴뜨기 게이지로 계산한 참고치예요. 사용한 뜨기 방법에 따라 실제 길이가 달라질 수 있어요.',
-  intermediate: '레이스용 한길긴뜨기와 일반 짧은뜨기 표 사이에서 보간한 추정치예요. 실제 길이와 차이가 날 수 있어요.',
-  standard: '짧은뜨기 게이지로 계산한 참고치예요. 실과 손땀에 따라 실제 길이가 달라질 수 있어요.',
-}
 const formatLength = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
 
-function gaugePer10cm(minStitches: number, maxStitches: number, source: keyof typeof referenceDescriptions) {
+function referenceGauge(minStitches: number, maxStitches: number, adjusted: boolean) {
   // Craft Yarn Council lists gauge in stitches per four inches (10.16 cm).
   const min = minStitches * 10 / 10.16
   const max = maxStitches * 10 / 10.16
-  return { min, max, midpoint: (min + max) / 2, source }
+  return { min, max, midpoint: (min + max) / 2, adjusted }
 }
 
-function estimateGauge(hookSizeMm: number) {
+function estimateGauge(hookSizeMm: number, stitch: Stitch) {
   if (!Number.isFinite(hookSizeMm) || hookSizeMm < MIN_REFERENCE_HOOK_MM || hookSizeMm > MAX_REFERENCE_HOOK_MM) {
     return null
   }
+  const laceRatio = referenceStitches[stitch] / referenceStitches.double
+  const standardRatio = referenceStitches[stitch] / referenceStitches.single
   if (hookSizeMm <= LACE_GUIDELINE.maxMm) {
-    return gaugePer10cm(LACE_GUIDELINE.minStitches, LACE_GUIDELINE.maxStitches, 'lace')
+    return referenceGauge(LACE_GUIDELINE.minStitches * laceRatio, LACE_GUIDELINE.maxStitches * laceRatio, stitch !== 'double')
   }
 
   const fineHook = HOOK_GUIDELINES[0]
   if (hookSizeMm < fineHook.minMm) {
     const fraction = (hookSizeMm - LACE_GUIDELINE.maxMm) / (fineHook.minMm - LACE_GUIDELINE.maxMm)
-    return gaugePer10cm(
-      LACE_GUIDELINE.minStitches + fraction * (fineHook.minStitches - LACE_GUIDELINE.minStitches),
-      LACE_GUIDELINE.maxStitches + fraction * (fineHook.maxStitches - LACE_GUIDELINE.maxStitches),
-      'intermediate',
+    return referenceGauge(
+      LACE_GUIDELINE.minStitches * laceRatio * (1 - fraction) + fineHook.minStitches * standardRatio * fraction,
+      LACE_GUIDELINE.maxStitches * laceRatio * (1 - fraction) + fineHook.maxStitches * standardRatio * fraction,
+      true,
     )
   }
 
   const matches = HOOK_GUIDELINES.filter(({ minMm, maxMm }) => hookSizeMm >= minMm && hookSizeMm <= maxMm)
-  return gaugePer10cm(
-    Math.min(...matches.map(({ minStitches }) => minStitches)),
-    Math.max(...matches.map(({ maxStitches }) => maxStitches)),
-    'standard',
+  return referenceGauge(
+    Math.min(...matches.map(({ minStitches }) => minStitches)) * standardRatio,
+    Math.max(...matches.map(({ maxStitches }) => maxStitches)) * standardRatio,
+    stitch !== 'single',
   )
 }
 
@@ -88,9 +88,12 @@ export function PatternSizing({ pattern, renderSteps }: {
   }
 
   const original = scale === 1 ? calculated : resizePattern(config, pattern.stepDetails?.map((step) => step.rounds) ?? [], 1)
-  const gauge = estimateGauge(Number(config.strands > 1 ? config.yarnHookMm : pattern.hookSizeMm))
-  const width = gauge && calculated.width * 10 / gauge.midpoint
-  const originalWidth = gauge && original.width * 10 / gauge.midpoint
+  const measuredGauge = pattern.gaugeStitchesPer10cm
+  const reference = measuredGauge == null
+    ? estimateGauge(Number(config.strands > 1 ? config.yarnHookMm : pattern.hookSizeMm), config.stitch) : null
+  const gauge = measuredGauge ?? reference?.midpoint
+  const width = gauge == null ? null : calculated.width * 10 / gauge
+  const originalWidth = gauge == null ? null : original.width * 10 / gauge
   const height = config.rowGauge && calculated.height * 10 / config.rowGauge
   return (
     <>
@@ -114,10 +117,13 @@ export function PatternSizing({ pattern, renderSteps }: {
         <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-live="polite">
           <div className="rounded-xl bg-field p-3">
             <p className="text-sm font-bold">{config.method === 'magic-ring' ? '예상 둘레' : '예상 가로'}</p>
-            {width != null && gauge ? <>
+            {width != null ? <>
               <p className="mt-1 text-lg font-extrabold">약 {formatLength.format(width)} cm</p>
               <p className="mt-1 text-xs text-muted">
-                예상 범위 {formatLength.format(calculated.width * 10 / gauge.max)}–{formatLength.format(calculated.width * 10 / gauge.min)} cm
+                {reference
+                  ? '예상 범위 ' + formatLength.format(calculated.width * 10 / reference.max) + '–' +
+                    formatLength.format(calculated.width * 10 / reference.min) + ' cm'
+                  : measuredGauge != null && '실측 게이지 · 10 cm당 ' + measuredGauge.toLocaleString('ko-KR') + '코'}
               </p>
             </> : <p className="mt-1 text-xs text-muted">기준 바늘 굵기의 참고 게이지가 없어요.</p>}
           </div>
@@ -134,9 +140,11 @@ export function PatternSizing({ pattern, renderSteps }: {
         {calculated.rounded && <p className="mt-2 text-xs font-bold text-accent-dark" role="status">
           {calculated.adjustedCount != null ? '반복 배수에 맞춰 ' + calculated.adjustedCount + '코로 맞췄어요.' : '반복 세트에 맞춰 단 수를 반올림했어요.'}
         </p>}
-        {gauge && <p className="mt-2 text-xs leading-relaxed text-muted">
-          {config.strands > 1 && '합사한 실 굵기의 권장 바늘 기준이에요. '}{referenceDescriptions[gauge.source]}{' '}
+        {reference && <p className="mt-2 text-xs leading-relaxed text-muted">
+          {config.strands > 1 && '합사용 권장 바늘을 적용했어요. '}
+          {stitchNames[config.stitch]} 기준 추정치예요. 실과 손땀에 따라 실제 길이가 달라질 수 있어요.{' '}
           <a href={CYC_GUIDE} target="_blank" rel="noreferrer" className="underline">Craft Yarn Council</a>
+          {reference.adjusted && <> · <a href={STITCH_COMPARISON} target="_blank" rel="noreferrer" className="underline">기법별 보정 참고</a></>}
         </p>}
       </section>
       {yarnInfo}

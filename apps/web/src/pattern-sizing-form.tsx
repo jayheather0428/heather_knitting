@@ -9,10 +9,12 @@ const methods = { free: '기타(자유)', 'magic-ring': '매직링', chain: '사
 const types = { increase: '늘림', straight: '직선', decrease: '줄임' } as const
 const responses = { full: '전체 비례', gentle: '완만 비례', fixed: '완전 고정' } as const
 
-export function SizingSettings({ config, change, detectedRepeat }: {
+export function SizingSettings({ config, change, detectedRepeat, gauge, changeGauge }: {
   config: SizingConfig
   change: (value: SizingConfig) => void
   detectedRepeat: number | null
+  gauge: string
+  changeGauge: (value: string) => void
 }) {
   function update(value: Partial<SizingConfig>) { change({ ...config, ...value }) }
   return (
@@ -53,6 +55,10 @@ export function SizingSettings({ config, change, detectedRepeat }: {
                 : '자동 계산한 ' + detectedRepeat + '코를 반복 배수가 0인 단에 적용해요.'}
             </p>}
           </div>
+          <label>가로 실측 게이지 (10 cm당 코 수)
+            <input type="number" inputMode="decimal" min={1} max={200} step={0.01} value={gauge}
+              onChange={(event) => changeGauge(event.target.value)} />
+          </label>
           <label>단 게이지 (10 cm당 단 수)
             <input type="number" min={1} max={200} step={0.01} value={config.rowGauge ?? ''}
               onChange={(event) => update({ rowGauge: event.target.value ? Number(event.target.value) : null })} />
