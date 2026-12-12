@@ -202,7 +202,6 @@ function PatternSteps({ pattern, calculated, scale }: {
 
   return (
     <>
-
       <div className="mt-4 flex items-center justify-end gap-3">
         {current == null && <p className="text-sm font-bold text-accent-dark" role="status">모두 완료했어요.</p>}
         <button type="button" className="button button--quiet" disabled={!checked.size} onClick={reset}>진행 초기화</button>
@@ -210,31 +209,42 @@ function PatternSteps({ pattern, calculated, scale }: {
       <ol className="mt-2 list-none divide-y divide-line">
         {steps.map(({ id, description, title, rounds }, index) => {
           const count = pattern.stepStitchCounts?.[index]
-          const group = rounds.length ? rounds.map((round) => round.id) : [id]
+          const hasRounds = rounds.length > 0
+          const group = hasRounds ? rounds.map((round) => round.id) : [id]
+          const complete = group.every((entry) => checked.has(entry))
+          const bulkLabel = complete ? '전체 완료 해제' : '전체 완료'
+          const contentColumn = hasRounds ? 'col-start-2' : 'col-start-3'
           return (
-            <li key={id} className="flex items-start gap-3 py-4 first:pt-1 last:pb-0 sm:gap-4">
-              <span className="step-number" aria-hidden="true">{index + 1}</span>
-              <div className={'min-w-0 flex-1 rounded-xl border p-3 ' + (current === id ? 'border-accent bg-accent-soft' : 'border-transparent')}>
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <input type="checkbox" className="size-4 shrink-0 self-center accent-accent" checked={group.every((entry) => checked.has(entry))}
+            <li key={id} className="py-4 first:pt-1 last:pb-0">
+              <div className={'grid items-start gap-x-2 rounded-xl border p-2 sm:gap-x-3 sm:p-3 ' +
+                (hasRounds ? 'grid-cols-[2rem_minmax(0,1fr)] ' : 'grid-cols-[2rem_1.5rem_minmax(0,1fr)] ') +
+                (current === id ? 'border-accent bg-accent-soft' : 'border-transparent')}>
+                <span className="step-number" aria-hidden="true">{index + 1}</span>
+                {!hasRounds && (
+                  <input type="checkbox" className="mt-2 size-4 justify-self-center accent-accent" checked={complete}
                     aria-label={title + ' 단계 완료'} onChange={(event) => toggle(group, event.target.checked)} />
-                  <h3 className="font-extrabold tracking-tight wrap-anywhere">
-{title}
-                  </h3>
+                )}
+                <div className="mt-1 flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
+                  <h3 className="min-w-0 max-w-full leading-6 font-extrabold tracking-tight wrap-anywhere">{title}</h3>
                   {count != null && !calculated?.[index] && (
-                    <span className="text-xs font-bold text-accent">
+                    <span className="text-xs leading-6 font-bold text-accent">
                       {count.toLocaleString('ko-KR')}코
                     </span>
                   )}
-                  {current === id && <span className="text-xs font-bold text-accent-dark">현재 단계</span>}
+                  {current === id && <span className="text-xs leading-6 font-bold text-accent-dark">현재 단계</span>}
+                  {hasRounds && (
+                    <button type="button" aria-label={title + ' ' + bulkLabel}
+                      className="button button--quiet min-h-8 px-2 py-1 text-xs"
+                      onClick={() => toggle(group, !complete)}>{bulkLabel}</button>
+                  )}
                 </div>
                 {description && (
-                  <p className="mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-{description}
+                  <p className={contentColumn + ' mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere'}>
+                    {description}
                   </p>
                 )}
-                {rounds.length > 0 && (
-                  <ol className="mt-3 grid list-none gap-2">
+                {hasRounds && (
+                  <ol className={contentColumn + ' mt-3 grid min-w-0 list-none gap-2'}>
                     {rounds.map((round) => (
                       <li key={round.id}>
                         <label className={'block cursor-pointer rounded-xl border p-3 hover:border-accent focus-within:ring-2 focus-within:ring-accent/30 ' +
@@ -252,7 +262,7 @@ function PatternSteps({ pattern, calculated, scale }: {
                             {current === round.id && <span className="text-xs font-bold text-accent-dark" aria-current="step">현재 단</span>}
                           </span>
                           <span className="mt-1.5 block text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere">
-{round.description}
+                            {round.description}
                           </span>
                           {round.result?.warning && <span className="mt-1 block text-xs font-semibold text-error">
                             {round.result.warning} · 원본 단 안내를 표시했어요.
