@@ -108,9 +108,17 @@ function resizeDescription(description: string, original: number, count: number,
   const cells = stitchesPerCell == null ? null : original / stitchesPerCell
   const resizedCells = stitchesPerCell == null ? null : Math.floor(count / stitchesPerCell)
   const leftover = stitchesPerCell == null ? 0 : count % stitchesPerCell
+  const formatQuantity = (value: number, digits: string) => digits.includes(',') ? value.toLocaleString('ko-KR') : String(value)
   return description
-    .replace(/((?:총|합계)\s*)(\d{1,3}(?:,\d{3})+|\d+)(?=\s*(?:(?:T|F|E|X|V|A|W|CH|SL|K|BLO|FLO|SC|HDC|DC|TR|DTR|SS)(?![a-z\d])|$|,(?!\d)|[)）\]]))/giu,
-      (_, prefix, digits) => prefix + (digits.includes(',') ? count.toLocaleString('ko-KR') : count))
+    .replace(/(?<![a-z\d])(?<!\d[.,])((?:총|합계)[ \t]*)?(\d{1,3}(?:,\d{3})+|\d+)([ \t]*)(T|F|E|X|V|A|W|CH|SL|K|BLO|FLO|SC|HDC|DC|TR|DTR|SS)(?![a-z\d])/giu,
+      (match, total, digits, space, symbol) => {
+        const quantity = Number(digits.replaceAll(',', ''))
+        if (!total && (quantity <= 2 || quantity !== original && quantity !== cells)) return match
+        const target = quantity === cells && resizedCells != null ? resizedCells : count
+        return (total ?? '') + formatQuantity(target, digits) + space + symbol
+      })
+    .replace(/((?:총|합계)\s*)(\d{1,3}(?:,\d{3})+|\d+)(?=\s*(?:$|,(?!\d)|[)）\]]))/gu,
+      (_, prefix, digits) => prefix + formatQuantity(count, digits))
     .replace(/(?<![\d.,])(총\s*)?(\d+)(\s*)(코|칸)(?!바늘|씩|마다|당)/gu, (match, total, digits, space, unit) => {
       const quantity = Number(digits)
       if (unit === '코') return total || quantity === original ? (total ?? '') + count + space + unit : match
@@ -123,8 +131,13 @@ function resizeDescription(description: string, original: number, count: number,
         ? (total ?? '') + Math.max(1, Math.round(quantity * count / original)) + space + unit
         : match
     })
-    .replace(/(×\s*)(\d+)(?![\d.,]|\s*[코칸])/gu, (match, prefix, digits) =>
-      resizedCells != null && !leftover && Number(digits) === cells ? prefix + resizedCells : match)
+    .replace(/([)）\]］}][ \t]*)?([×*][ \t]*)(\d{1,3}(?:,\d{3})+|\d+)(?![a-z\d]|[.,]\d|\s*[코칸])/giu,
+      (match, group, operator, digits) => {
+        const repeats = Number(digits.replaceAll(',', ''))
+        // Outside a bracketed motif, keep the existing rule for repetitions matching the known cell count.
+        if (!repeats || (!group && !(operator.startsWith('×') && !leftover && repeats === cells))) return match
+        return (group ?? '') + operator + formatQuantity(Math.max(1, Math.round(repeats * count / original)), digits)
+      })
 }
 
 function routine(previous: number, count: number, stitch: string, ends: boolean, unit = '코') {
