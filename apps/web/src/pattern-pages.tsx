@@ -211,7 +211,8 @@ function PatternSteps({ pattern, calculated, scale }: {
           const count = pattern.stepStitchCounts?.[index]
           const hasRounds = rounds.length > 0
           const group = hasRounds ? rounds.map((round) => round.id) : [id]
-          const complete = group.every((entry) => checked.has(entry))
+          const completedCount = group.filter((entry) => checked.has(entry)).length
+          const complete = completedCount === group.length
           const bulkLabel = complete ? '전체 완료 해제' : '전체 완료'
           const contentColumn = hasRounds ? 'col-start-2' : 'col-start-3'
           return (
@@ -232,11 +233,6 @@ function PatternSteps({ pattern, calculated, scale }: {
                     </span>
                   )}
                   {current === id && <span className="text-xs leading-6 font-bold text-accent-dark">현재 단계</span>}
-                  {hasRounds && (
-                    <button type="button" aria-label={title + ' ' + bulkLabel}
-                      className="button button--quiet min-h-8 px-2 py-1 text-xs"
-                      onClick={() => toggle(group, !complete)}>{bulkLabel}</button>
-                  )}
                 </div>
                 {description && (
                   <p className={contentColumn + ' mt-1.5 text-sm leading-[1.7] whitespace-pre-wrap text-muted wrap-anywhere'}>
@@ -244,7 +240,17 @@ function PatternSteps({ pattern, calculated, scale }: {
                   </p>
                 )}
                 {hasRounds && (
-                  <ol className={contentColumn + ' mt-3 grid min-w-0 list-none gap-2'}>
+                  <div className="col-start-2 mt-1 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-muted tabular-nums">
+                      {completedCount}/{rounds.length}단 완료
+                    </span>
+                    <button type="button" aria-label={title + ' ' + bulkLabel}
+                      className="inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-lg px-2 text-xs font-bold text-accent-dark hover:bg-accent-soft"
+                      onClick={() => toggle(group, !complete)}>{bulkLabel}</button>
+                  </div>
+                )}
+                {hasRounds && (
+                  <ol className="col-start-2 grid min-w-0 list-none gap-2">
                     {rounds.map((round) => (
                       <li key={round.id}>
                         <label className={'block cursor-pointer rounded-xl border p-3 hover:border-accent focus-within:ring-2 focus-within:ring-accent/30 ' +
