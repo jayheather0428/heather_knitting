@@ -4,6 +4,7 @@ import {
 } from './pattern-resize'
 import type { Response, RoundType, SizingConfig, SizingMethod, SizingRound, SizingStage, Stitch } from './pattern-resize'
 import type { PatternRound } from './patterns-api'
+import { updateDraftRound } from './sizing-draft'
 
 const methods = { free: '기타(자유)', 'magic-ring': '매직링', chain: '사슬', flat: '평면' } as const
 const types = { increase: '늘림', straight: '직선', decrease: '줄임' } as const
@@ -81,7 +82,7 @@ export function SizingSettings({ config, change, detectedRepeat, gauge, changeGa
   )
 }
 
-export function SizingStageEditor({ stage, change, method, first, firstRoundNumber, baseRepeat, autoRepeat, originals, changeOriginal, removeOriginal }: {
+export function SizingStageEditor({ stage, change, method, first, firstRoundNumber, baseRepeat, autoRepeat, originals, changeOriginal, removeOriginal, compact = false }: {
   stage: SizingStage
   change: (value: SizingStage) => void
   method: SizingMethod
@@ -89,6 +90,7 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
   firstRoundNumber: number
   baseRepeat: number
   autoRepeat: boolean
+  compact?: boolean
   originals: PatternRound[]
   changeOriginal: (index: number, values: Partial<PatternRound>) => void
   removeOriginal: (index: number) => void
@@ -97,6 +99,7 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
   const [rowType, setRowType] = useState<RoundType>('straight')
   const [customRepeat, setCustomRepeat] = useState('')
   const [generated, setGenerated] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
   const fixedStart = first && method === 'magic-ring'
   const stageRepeat = stage.repeatOverride ?? baseRepeat
   const rowRepeat = customRepeat ? Number(customRepeat) : stageRepeat
@@ -105,8 +108,47 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
     update({ rounds: stage.rounds.map((row, position) => position === index ? { ...row, ...values } : row) })
   }
 
+  if (compact && !showDetails) return (
+    <div className="mt-4 grid gap-3 rounded-xl border border-line p-3">
+      <label className="flex items-center gap-2">
+        <input className="size-4! w-4!" type="checkbox" checked={stage.fixedRoundCount ?? false}
+          onChange={(event) => update({ fixedRoundCount: event.target.checked })} />
+        단 수 고정
+      </label>
+      {first && method === 'chain' && <label className="block">시작 사슬 코 수
+        <input required type="number" min={3} max={10000} value={stage.start || ''}
+          onChange={(event) => update({ start: Number(event.target.value) })} />
+      </label>}
+      {stage.rounds.map((row, index) => {
+        const original = originals[index]
+        const label = original?.label || firstRoundNumber + index + '단'
+        const count = fixedStart && index === 0 ? stage.start : row.count
+        return <fieldset key={index} className="grid gap-2 rounded-lg border border-line p-2 sm:grid-cols-2">
+          <legend className="px-1 text-sm font-bold">{label}</legend>
+          {original?.description && <p className="text-xs text-muted wrap-anywhere sm:col-span-2">{original.description}</p>}
+          <label>코 수
+            <input type="number" required min={1} max={10000} readOnly={fixedStart && index === 0} value={count || ''}
+              onChange={(event) => update({ rounds: updateDraftRound(stage.rounds, index, { count: Number(event.target.value) }) })} />
+          </label>
+          <label className="flex items-center gap-2">
+            <input className="size-4! w-4!" type="checkbox" checked={row.fixedRoundCount ?? false}
+              onChange={(event) => changeRound(index, { fixedRoundCount: event.target.checked })} />
+            이 단 1회 유지
+          </label>
+          {!count && <p className="text-xs font-semibold text-error sm:col-span-2">확인 필요 · 원문의 총 코 수를 입력해 주세요.</p>}
+        </fieldset>
+      })}
+      <div className="flex flex-wrap gap-2">
+        <button className="button button--secondary" type="button" disabled={stage.rounds.length >= 100}
+          onClick={() => update({ rounds: [...stage.rounds, { ...defaultRound, count: 0 }] })}>+ 계산 단 추가</button>
+        <button className="button button--quiet" type="button" onClick={() => setShowDetails(true)}>상세 계산 설정</button>
+      </div>
+    </div>
+  )
+
   return (
     <div className="mt-4 grid gap-3 rounded-xl border border-line p-3">
+      {compact && <button type="button" className="button button--quiet justify-self-start" onClick={() => setShowDetails(false)}>기본 설정 보기</button>}
       <div className="rounded-lg bg-field p-3">
         <label className="flex items-center gap-2">
           <input className="size-4! w-4!" type="checkbox" checked={stage.preserveDescription ?? false}
@@ -126,6 +168,11 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
       {!first && <label className="flex items-center gap-2">
         <input className="size-4! w-4!" type="checkbox" checked={stage.linked} onChange={(event) => update({ linked: event.target.checked })} />
         이전 계산 단계 끝 코 수 이어받기
+      </label>}
+      {compact && !first && <label className="flex items-center gap-2">
+        <input className="size-4! w-4!" type="checkbox" checked={stage.restartRoundNumber ?? false}
+          onChange={(event) => update({ restartRoundNumber: event.target.checked })} />
+        이 단계에서 단 번호 다시 시작
       </label>}
       <label className="flex items-center gap-2">
         <input className="size-4! w-4!" type="checkbox" checked={stage.fixedRoundCount ?? false}

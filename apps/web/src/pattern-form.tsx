@@ -5,6 +5,7 @@ import type { Pattern, PatternRound } from './patterns-api'
 import { imagePreview, patternPath } from './patterns-api'
 import { optimizeUploadPhoto } from './pattern-image-upload'
 import { automaticConfig, readAutomaticRules } from './automatic-sizing'
+import { draftStage, makeSizingDraft } from './sizing-draft'
 import { PatternSizing } from './pattern-sizing'
 import { PatternSteps } from './pattern-pages'
 import { SizingSettings, SizingStageEditor } from './pattern-sizing-form'
@@ -21,6 +22,13 @@ type Photo = { key: number; file: File }
 const MAX_IMAGES = 8
 const MAX_BYTES = 4_000_000
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+function originalStepDetails(pattern: Pattern) {
+  return pattern.steps.map((description, index) => {
+    const detail = pattern.stepDetails?.[index]
+    return detail?.rounds.length ? detail : splitPatternRounds(detail?.description ?? description)
+  })
+}
 
 function PhotoPreview({ photo, remove }: { photo: Photo; remove: () => void }) {
   const [url, setUrl] = useState('')
@@ -65,21 +73,26 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const [title, setTitle] = useState(pattern?.title ?? '')
   const [hookSizeMm, setHookSizeMm] = useState(String(pattern?.hookSizeMm ?? ''))
   const [yarnWeight, setYarnWeight] = useState(String(pattern?.baseYarnWeightG ?? ''))
-  const [sizing, setSizing] = useState(pattern?.sizingConfig?.automatic ? defaultSizing : pattern?.sizingConfig ?? defaultSizing)
-  const [automaticKind, setAutomaticKind] = useState(() =>
-    pattern?.sizingConfig?.automatic?.kind ??
-    (pattern && !pattern.sizingConfig && query.get('sizing') === 'draft' ? readAutomaticRules(pattern)?.kind : undefined))
-  const [scaleTies, setScaleTies] = useState(pattern?.sizingConfig?.automatic?.scaleTies ?? true)
+  const savedMode = pattern?.sizingConfig?.automatic
+  const legacyMode = savedMode && 'scaleTies' in savedMode ? savedMode : undefined
+  const [initialDraft] = useState(() => {
+    if (!pattern || pattern.sizingConfig || query.get('sizing') !== 'draft') return
+    const source = originalStepDetails(pattern)
+    return { source, config: makeSizingDraft(source) }
+  })
+  const [sizing, setSizing] = useState(initialDraft?.config ?? (legacyMode ? defaultSizing : pattern?.sizingConfig ?? defaultSizing))
+  const [automaticKind, setAutomaticKind] = useState(legacyMode?.kind)
+  const [scaleTies, setScaleTies] = useState(legacyMode?.scaleTies ?? true)
   const [showSizingPreview, setShowSizingPreview] = useState(false)
   const [gauge, setGauge] = useState(String(pattern?.gaugeStitchesPer10cm ?? ''))
   const [stitchGlossary, setStitchGlossary] = useState(pattern?.stitchGlossary ?? '')
   const [steps, setSteps] = useState<Step[]>(() => pattern?.steps.length
     ? pattern.steps.map((description, key) => ({
         key,
-        sizing: pattern.sizingConfig?.stages[key] ?? undefined,
-        description: pattern.stepDetails?.[key]?.description ?? description,
+        sizing: initialDraft?.config.stages[key] ?? pattern.sizingConfig?.stages[key] ?? undefined,
+        description: initialDraft?.source[key]?.description ?? pattern.stepDetails?.[key]?.description ?? description,
         title: pattern.stepTitles?.[key] ?? (key + 1) + '단계',
-        rounds: (pattern.stepDetails?.[key]?.rounds ?? []).map((round, index) => ({ ...round, key: -(index + 1) })),
+        rounds: (initialDraft?.source[key]?.rounds ?? pattern.stepDetails?.[key]?.rounds ?? []).map((round, index) => ({ ...round, key: -(index + 1) })),
       }))
     : [{ key: 0, title: '', description: '', rounds: [] }])
   const [materials, setMaterials] = useState<MaterialRow[]>(() =>
@@ -107,26 +120,45 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
     }
   })
   const sizingConfig = { ...sizing, stages: calculationStages }
+  const generalDraft = sizing.automatic?.kind === 'general' && sizing.method !== 'free'
   const detectedRepeat = sizing.autoRepeat ? inferSizingRepeat(sizingConfig) : null
   const sourceSteps = steps.map(step => step.rounds.length ? step : splitPatternRounds(step.description))
   const draftSource = { stepDetails: sourceSteps, stepTitles: steps.map(step => step.title.trim()) }
-  const automaticRules = (automaticKind || sizing.method === 'free') ? readAutomaticRules(draftSource, automaticKind) : null
+  const automaticRules = automaticKind ? readAutomaticRules(draftSource, automaticKind) : null
   const automaticSettings = automaticKind && automaticRules ? automaticConfig(automaticRules, steps.length, scaleTies) : null
-  const previewPattern: Pattern | undefined = automaticSettings ? {
+  const incompleteDraft = generalDraft && (firstCalculation < 0 || calculationStages.some((stage, index) =>
+    stage && (!stage.rounds.length || stage.rounds.length < sourceSteps[index].rounds.length || stage.rounds.some(round => !round.count))) ||
+    (sizing.method === 'chain' && (calculationStages[firstCalculation]?.start ?? 0) * 2 !== calculationStages[firstCalculation]?.rounds[0]?.count))
+  const previewConfig = automaticSettings ?? (generalDraft && !incompleteDraft ? sizingConfig : null)
+  const previewPattern: Pattern | undefined = previewConfig ? {
     ...draftSource, id: 'automatic-sizing-draft:' + (pattern?.id ?? formId), revision: 'draft', title, createdAt: '',
     baseStitchCount: null, hookSizeMm: Number(hookSizeMm), baseYarnWeightG: yarnWeight === '' ? null : Number(yarnWeight),
-    gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge), stitchGlossary, sizingConfig: automaticSettings,
+    gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge), stitchGlossary, sizingConfig: previewConfig,
     steps: sourceSteps.map(step => step.description), images: [], materials: [],
   } : undefined
   let previousRound: number | undefined
   const stepStartNumbers = firstCalculation < 0 ? [] : steps.map((step) => {
     const rounds = step.rounds.length || step.sizing ? step.rounds : splitPatternRounds(step.description).rounds
-    const firstRound = nextRoundNumber(previousRound, rounds)
+    const firstRound = nextRoundNumber(step.sizing?.restartRoundNumber ? undefined : previousRound, rounds)
     previousRound = step.sizing?.rounds.length
       ? firstRound + step.sizing.rounds.length - 1
       : lastWrittenRoundNumber(previousRound, rounds)
     return firstRound
   })
+
+  function startSizingDraft() {
+    const next = makeSizingDraft(sourceSteps)
+    setAutomaticKind(undefined)
+    setShowSizingPreview(false)
+    setError('')
+    setSizing(next)
+    setSteps(steps.map((step, index) => ({
+      ...step,
+      sizing: next.stages[index] ?? undefined,
+      description: sourceSteps[index].description,
+      rounds: step.rounds.length ? step.rounds : sourceSteps[index].rounds.map(round => ({ ...round, key: sequence.current++ })),
+    })))
+  }
 
   async function importPdf(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
@@ -252,6 +284,10 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
       setError('원문에서 자동 사이즈 조절 규칙을 다시 확인하거나 자동 설정을 꺼 주세요.')
       return
     }
+    if (incompleteDraft) {
+      setError('계산 단계를 선택하고 확인이 필요한 코 수를 채워 주세요. 사슬 시작은 첫 단 코 수도 확인해 주세요.')
+      return
+    }
     if (sizing.method !== 'free' && firstCalculation === -1) {
       setError('사이즈를 조절하려면 계산 단계를 한 개 이상 지정해 주세요.')
       return
@@ -276,17 +312,18 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
         gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge),
         steps: steps.map((step, stepIndex) => {
           const calculation = calculationStages[stepIndex]
+          const source = sourceSteps[stepIndex]
           if (calculation) {
+            const written = generalDraft ? source.rounds : step.rounds
             return {
-              title: step.title.trim(), description: step.description.trim(),
+              title: step.title.trim(), description: (generalDraft ? source.description : step.description).trim(),
               rounds: calculation.rounds.map((row, index) => ({
-                label: stepStartNumbers[stepIndex] + index + '단',
-                description: step.rounds[index]?.description.trim() || '총 ' + row.count + '코',
-                color: step.rounds[index]?.color?.trim() || null,
+                label: (generalDraft ? written[index]?.label.trim() : undefined) || stepStartNumbers[stepIndex] + index + '단',
+                description: written[index]?.description.trim() || '총 ' + row.count + '코',
+                color: written[index]?.color?.trim() || null,
               })),
             }
           }
-          const source = sourceSteps[stepIndex]
           return {
             title: step.title.trim(),
             description: source.description.trim(),
@@ -388,20 +425,31 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               onChange={(event) => setTitle(event.target.value)} />
           </section>
 
-          {!automaticKind && <SizingSettings config={sizing} change={setSizing} detectedRepeat={detectedRepeat} gauge={gauge} changeGauge={setGauge} />}
-          {(automaticKind || automaticRules) && (
-            <section className="form-section">
+          {!automaticKind && !generalDraft && <SizingSettings config={sizing} change={setSizing} detectedRepeat={detectedRepeat} gauge={gauge} changeGauge={setGauge} />}
+          {generalDraft && <details className="rounded-2xl border border-line bg-paper p-3">
+            <summary className="cursor-pointer text-sm font-bold">뜨는 방식과 게이지 설정</summary>
+            <SizingSettings config={sizing} change={setSizing} detectedRepeat={detectedRepeat} gauge={gauge} changeGauge={setGauge} />
+          </details>}
+          <section className="form-section">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2>원문으로 사이즈 조절</h2>
-                {automaticKind ? <button className="button button--quiet" type="button" onClick={() => {
+                <div className="flex flex-wrap gap-2">
+                  {(automaticKind || generalDraft) && <button className="button button--quiet" type="button" onClick={() => {
                   setAutomaticKind(undefined)
+                  setSizing(defaultSizing)
                   setShowSizingPreview(false)
-                }}>자동 설정 끄기</button> : automaticRules &&
-                  <button className="button button--secondary" type="button" onClick={() => setAutomaticKind(automaticRules.kind)}>
-                    사이즈 조절 초안 만들기
-                  </button>}
+                  }}>자동 설정 끄기</button>}
+                  <button className="button button--secondary" type="button" onClick={startSizingDraft}>
+                    {automaticKind || sizing.method !== 'free' ? '원문에서 초안 다시 만들기' : '사이즈 조절 초안 만들기'}
+                  </button>
+                </div>
               </div>
-              {automaticKind && automaticRules && previewPattern && <>
+              {generalDraft && <p className="mt-3 text-sm text-muted">
+                {calculationStages.filter(Boolean).length
+                  ? '계산 단계의 코 수를 확인하고 예외 단은 한 번만 유지하도록 설정하세요.'
+                  : '자동으로 읽을 수 있는 코 수가 없어요. 아래에서 계산할 단계를 선택하고 총 코 수를 입력해 주세요.'}
+              </p>}
+              {automaticKind && automaticRules && <>
                 <ul className="mt-3 grid gap-1 text-sm text-muted">
                   <li>매직링 {automaticRules.ringStart}코 · 첫 단 시작 코 고정</li>
                   {automaticRules.kind === 'drawstring-pouch' ? <>
@@ -420,6 +468,8 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                   <input type="number" inputMode="decimal" min={1} max={200} step={0.01} value={gauge}
                     onChange={(event) => setGauge(event.target.value)} />
                 </label>
+              </>}
+              {previewPattern && <>
                 <button type="button" className="button button--secondary mt-3" aria-expanded={showSizingPreview}
                   onClick={() => setShowSizingPreview(value => !value)}>
                   {showSizingPreview ? '미리보기 닫기' : '1.5배 미리보기'}
@@ -431,8 +481,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               {automaticKind && !automaticRules && <p className="mt-3 text-sm text-error" role="alert">
                 확인 필요 · 현재 원문에서 자동 계산 규칙을 읽을 수 없어요.
               </p>}
-            </section>
-          )}
+          </section>
 
           <section className="form-section">
             <div className="flex items-baseline gap-2">
@@ -474,6 +523,14 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                         setStage(step, undefined)
                         return
                       }
+                      if (generalDraft) {
+                        const source = sourceSteps[index]
+                        setSteps(steps.map(entry => entry.key !== step.key ? entry : {
+                          ...entry, sizing: draftStage(source), description: source.description,
+                          rounds: entry.rounds.length ? entry.rounds : source.rounds.map(round => ({ ...round, key: sequence.current++ })),
+                        }))
+                        return
+                      }
                       const start = sizing.method === 'magic-ring' && (firstCalculation < 0 || index < firstCalculation) ? sizing.ringStart : defaultStage.start
                       setStage(step, { ...defaultStage, start, rounds: step.rounds.map((round) => ({
                         ...defaultRound,
@@ -495,6 +552,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                     stage={index === firstCalculation && sizing.method === 'magic-ring' ? { ...step.sizing, start: sizing.ringStart } : step.sizing}
                     change={(value) => setStage(step, value)} method={sizing.method} first={index === firstCalculation}
                     baseRepeat={detectedRepeat ?? sizing.repeat} autoRepeat={sizing.autoRepeat === true}
+                    compact={generalDraft}
                     originals={step.rounds} firstRoundNumber={stepStartNumbers[index]}
                     changeOriginal={(position, values) => setRoundOriginal(step, position, values)}
                     removeOriginal={(position) => setRounds(step, step.rounds.filter((_, i) => i !== position))}

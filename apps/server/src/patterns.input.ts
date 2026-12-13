@@ -69,15 +69,14 @@ function parseSizingConfig(value: unknown, stepCount: number) {
   const stitch = sizingOption(config.stitch, ['single', 'half-double', 'double'], '뜨기 기법')
   const ringStart = sizingNumber(config.ringStart, '매직링 시작 코', 2, 10000, 0)
   const automaticFields = config.automatic == null ? undefined : record(config.automatic)
-  const automatic = automaticFields && {
-    kind: sizingOption(automaticFields.kind, ['drawstring-pouch', 'brim-bonnet'], '자동 사이즈 계산 방식'),
-    scaleTies: automaticFields.scaleTies,
-  }
-  if (automatic && (method !== 'magic-ring' || typeof automatic.scaleTies !== 'boolean')) {
+  const kind = automaticFields && sizingOption(automaticFields.kind, ['general', 'drawstring-pouch', 'brim-bonnet'], '자동 사이즈 계산 방식')
+  const automatic = kind === 'general' ? { kind } : kind && { kind, scaleTies: automaticFields?.scaleTies }
+  const presets = automatic && 'scaleTies' in automatic
+  if (presets && (method !== 'magic-ring' || typeof automatic.scaleTies !== 'boolean')) {
     throw new BadRequestException('자동 사이즈 조절 설정이 올바르지 않습니다.')
   }
   if (!Array.isArray(config.stages) || config.stages.length !== stepCount ||
-      (automatic ? config.stages.some(stage => stage !== null) : !config.stages.some(Boolean))) {
+      (presets ? config.stages.some(stage => stage !== null) : !config.stages.some(Boolean))) {
     throw new BadRequestException('사이즈 조절에 쓸 계산 단계를 한 개 이상 입력해 주세요.')
   }
   const responses = ['full', 'gentle', 'fixed'] as const
@@ -102,11 +101,15 @@ function parseSizingConfig(value: unknown, stepCount: number) {
     if (stage.fixedRoundCount !== undefined && typeof stage.fixedRoundCount !== 'boolean') {
       throw new BadRequestException('단 수 고정 값을 확인해 주세요.')
     }
+    if (stage.restartRoundNumber !== undefined && typeof stage.restartRoundNumber !== 'boolean') {
+      throw new BadRequestException('단 번호 다시 시작 값을 확인해 주세요.')
+    }
     return {
       start,
       linked: stage.linked,
       offset: sizingNumber(stage.offset, '남기는 코 수', 0, 9999, 0),
       offsetResponse: sizingOption(stage.offsetResponse, responses, '남기는 코의 크기 반응'),
+      restartRoundNumber: stage.restartRoundNumber === true,
       setSize,
       repeatOverride: stage.repeatOverride == null ? undefined
         : sizingNumber(stage.repeatOverride, '이 단계의 반복 배수', 1, 100, 0),

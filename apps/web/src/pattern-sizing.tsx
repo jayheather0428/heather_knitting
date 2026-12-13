@@ -68,13 +68,14 @@ export function PatternSizing({ pattern, renderSteps, initialScale = 1 }: {
 }) {
   const [input, setInput] = useState(String(initialScale))
   const config = pattern.sizingConfig
-  const rules = config?.automatic && readAutomaticRules(pattern, config.automatic.kind)
+  const kind = config?.automatic?.kind
+  const rules = kind && kind !== 'general' ? readAutomaticRules(pattern, kind) : null
   const minimumScale = rules && rules.kind === 'brim-bonnet' ? rules.minimumScale : 0.25
   const requestedScale = Number(input)
   const valid = Number.isFinite(requestedScale) && requestedScale >= minimumScale && requestedScale <= 4
   const scale = valid ? requestedScale : 1
   const automatic = config && rules ? resizeAutomatic(pattern, config, rules, scale) : null
-  const manual = config && !config.automatic && config.method !== 'free' && config.stages.some(Boolean)
+  const manual = config && (!kind || kind === 'general') && config.method !== 'free' && config.stages.some(Boolean)
   const originals = pattern.stepDetails?.map((step) => step.rounds) ?? []
   const calculated = automatic ?? (manual ? resizePattern(config, originals, scale) : null)
   const yarnWeight = pattern.baseYarnWeightG == null ? null : pattern.baseYarnWeightG * (calculated ? scale ** 2 : 1)
@@ -163,7 +164,7 @@ export function PatternSizing({ pattern, renderSteps, initialScale = 1 }: {
         </p>}
       </section>
       {yarnInfo}
-      {renderSteps(automatic && scale === 1 ? null : calculated.steps, scale, automatic?.display)}
+      {renderSteps(kind && scale === 1 ? null : calculated.steps, scale, automatic?.display)}
     </>
   )
 }

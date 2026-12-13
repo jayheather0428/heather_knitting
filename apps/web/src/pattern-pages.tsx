@@ -8,7 +8,6 @@ import { patternColorHex } from './pattern-colors'
 import { usePatternProgress } from './pattern-progress'
 import { formatDate, imagePreview, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
-import { readAutomaticRules } from './automatic-sizing'
 import { useAdminSession } from './admin-session'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
 import { PatternDetailSkeleton, PatternImage, PatternListSkeleton, PendingIndicator, QueryError } from './pattern-loading'
@@ -322,7 +321,7 @@ export function PatternDetail() {
             </div>
             {expiresAt && (
               <div className="flex flex-wrap gap-2">
-                {!pattern.sizingConfig && readAutomaticRules(pattern) &&
+                {!pattern.sizingConfig &&
                   <Link to={'/patterns' + patternPath(pattern.id) + '/edit?sizing=draft'} className="button button--secondary">
                     사이즈 조절 설정 만들기
                   </Link>}

@@ -1,6 +1,6 @@
 import { readBonnetRules, resizeBonnet } from './bonnet-sizing'
 import { defaultRound, defaultSizing, defaultStage, resizePattern } from './pattern-resize'
-import type { AutomaticSizing, SizingConfig, SizingStage } from './pattern-resize'
+import type { PilotSizing, SizingConfig, SizingStage } from './pattern-resize'
 import type { Pattern, PatternRound, PatternStepDetail } from './patterns-api'
 
 type SizingSource = Pick<Pattern, 'stepDetails' | 'stepTitles'>
@@ -44,7 +44,7 @@ function readDrawstringRules(source: SizingSource) {
   return { ringStart, repeat, end, holes, stages: [...stages, null] }
 }
 
-export function readAutomaticRules(source: SizingSource, kind?: AutomaticSizing['kind']) {
+export function readAutomaticRules(source: SizingSource, kind: PilotSizing['kind']) {
   const pouch = kind !== 'brim-bonnet' && readDrawstringRules(source)
   if (pouch) return { kind: 'drawstring-pouch' as const, ...pouch }
   const bonnet = kind !== 'drawstring-pouch' && readBonnetRules(source)
@@ -120,7 +120,7 @@ function pouchDisplay(pattern: Pattern, scale: number, originalHoles: number, sc
 }
 
 export function resizeAutomatic(pattern: Pattern, config: SizingConfig, rules: NonNullable<ReturnType<typeof readAutomaticRules>>, scale: number) {
-  const scaleTies = config.automatic?.scaleTies ?? true
+  const scaleTies = config.automatic && 'scaleTies' in config.automatic ? config.automatic.scaleTies : true
   if (rules.kind === 'brim-bonnet') {
     const result = resizeBonnet(rules, scale)
     return { ...result, display: bonnetDisplay(pattern, rules, scale, result, scaleTies) }

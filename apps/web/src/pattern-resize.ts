@@ -22,12 +22,14 @@ export type SizingStage = {
   offsetResponse: Response
   setSize: number
   repeatOverride?: number
+  restartRoundNumber?: boolean
   fixedRoundCount?: boolean
   preserveDescription?: boolean
   stitchesPerCell?: number
   rounds: SizingRound[]
 }
-export type AutomaticSizing = { kind: 'drawstring-pouch' | 'brim-bonnet'; scaleTies: boolean }
+export type PilotSizing = { kind: 'drawstring-pouch' | 'brim-bonnet'; scaleTies: boolean }
+export type AutomaticSizing = PilotSizing | { kind: 'general' }
 export type SizingConfig = {
   method: SizingMethod
   stitch: Stitch
@@ -234,7 +236,7 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
       return null
     }
     const source = stage.rounds
-    const firstRound = nextRoundNumber(previousRound, original)
+    const firstRound = nextRoundNumber(stage.restartRoundNumber ? undefined : previousRound, original)
     const stageRepeat = stage.repeatOverride ?? baseRepeat
     const first = index === firstStage
     const offset = scaled(stage.offset, scale, stage.offsetResponse)
@@ -245,7 +247,11 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
     const stitchesPerCell = preserveDescription ? stage.stitchesPerCell : undefined
     const start = circle ? config.ringStart : chain ? Math.max(3, scaled(stage.start, scale, source[0].response)) * 2
       : linkedStart ?? Math.max(1, scaled(source[0].count, scale, source[0].response))
-    const crown = circle && source.some(({ type }) => type === 'increase') &&
+    const firstIncrease = source.findIndex(({ type }) => type === 'increase')
+    const lastIncrease = source.reduce((last, row, position) => row.type === 'increase' ? position : last, -1)
+    const continuousIncrease = config.automatic?.kind !== 'general' ||
+      (firstIncrease <= 1 && source.slice(firstIncrease, lastIncrease + 1).every(({ type }) => type === 'increase'))
+    const crown = circle && firstIncrease >= 0 && continuousIncrease &&
       source.every(({ type, response, exception, ends, repeat, fixedRoundCount }, position) =>
         type !== 'decrease' && !exception && !ends && response !== 'gentle' &&
         (type !== 'increase' || (!repeat || repeat === stageRepeat) && response !== 'fixed' && (!fixedRoundCount || position === 0)))
