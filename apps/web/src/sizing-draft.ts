@@ -21,6 +21,12 @@ function sourceCount(description: string, stitchesPerCell?: number) {
   return totals.size === 1 && count >= 1 && count <= 10000 ? count : 0
 }
 
+function openingRingCount(text: string) {
+  const match = text.match(/^\s*(?:[※*]\s*)?(?:매직\s*링|MR\b)(?:\s*(?:안에|에))?(?:\s*(?:짧은뜨기|한길긴뜨기|긴뜨기))?\s*(\d+)\s*(?:코|X|F|T|SC|DC|HDC)(?![a-z\d])/imu)
+  const value = Number(match?.[1])
+  return value >= 2 && value <= 10000 ? value : 0
+}
+
 export function roundType(previous: number | undefined, count: number): RoundType {
   if (!previous || !count || previous === count) return 'straight'
   return count > previous ? 'increase' : 'decrease'
@@ -48,12 +54,23 @@ function writtenNumber(label: string | undefined) {
   return Number(label?.match(/\d+/u)?.[0])
 }
 
-export function makeSizingDraft(details: PatternStepDetail[]): SizingConfig {
+export function makeSizingDraft(details: PatternStepDetail[], titles: string[] = []): SizingConfig {
   const declaredCells = details.map(detail => cellsInStep(detail.description)).filter(value => value != null)
   const commonCells = new Set(declaredCells).size === 1 ? declaredCells[0] : undefined
-  const stages = details.map((detail) => {
+  const stages = details.map((detail, index) => {
     if (!detail.rounds.length || !detail.rounds.every(numberedRound)) return null
     const stage = draftStage(detail, cellsInStep(detail.description) ?? commonCells)
+    const first = stage.rounds[0]
+    if (first && first.count === 0) {
+      const ring = openingRingCount(detail.rounds[0].description) || openingRingCount(detail.description)
+      if (ring) {
+        stage.start = ring
+        stage.rounds = updateDraftRound(stage.rounds, 0, { count: ring, response: 'fixed', fixedRoundCount: true })
+      }
+    }
+    const title = titles[index] ?? ''
+    if ((/마무리|테두리|자수/u.test(title) || /(?:^|\s)(?:끈|스트랩)(?:\s*$|\s*\()/u.test(title)) &&
+        stage.rounds.every(round => round.count === stage.rounds[0].count)) stage.fixedRoundCount = true
     return stage.rounds.some(round => round.count > 0) ? stage : null
   })
   const firstIndex = stages.findIndex(Boolean)
@@ -68,6 +85,7 @@ export function makeSizingDraft(details: PatternStepDetail[]): SizingConfig {
   const method = ring >= 2 && /매직\s*링|\bMR\b/iu.test(startText) ? 'magic-ring'
     : first && chain >= 3 && chain * 2 === first.rounds[0].count ? 'chain' : 'flat'
   if (first && method === 'chain') first.start = chain
+  if (first && method === 'magic-ring') first.rounds[0] = { ...first.rounds[0], response: 'fixed', fixedRoundCount: true }
   if (first && method === 'flat' && details.length === 1) first.measureHeight = true
 
   for (let index = firstIndex + 1; firstIndex !== -1 && index < stages.length; index++) {
@@ -77,16 +95,29 @@ export function makeSizingDraft(details: PatternStepDetail[]): SizingConfig {
     const label = details[index].rounds[0].label
     const previousLabel = details[index - 1].rounds.at(-1)?.label
     stage.restartRoundNumber = writtenNumber(label) === 1
+    const precedingCount = preceding?.rounds.at(-1)?.count ?? 0
+    const offset = precedingCount - stage.rounds[0].count
+    const writtenOffset = Number(details[index].description.match(/(\d+)\s*코[^.\r\n]{0,45}(?:뜨지\s*않|남기고|제외|빼고)/u)?.[1])
     if (preceding && !stage.restartRoundNumber && stage.rounds[0].count > 0 &&
         writtenNumber(label) === writtenNumber(previousLabel) + 1 &&
-        stage.rounds[0].count === preceding.rounds.at(-1)?.count) {
+        (offset === 0 || offset > 0 && offset === writtenOffset)) {
       stage.linked = true
+      if (offset) {
+        stage.offset = offset
+        stage.offsetResponse = 'fixed'
+      }
     }
   }
 
+  const increases = first?.rounds.slice(1).flatMap((round, index) => {
+    const previous = first.rounds[index].count
+    return round.count > previous && previous > 0 ? [round.count - previous] : []
+  }) ?? []
+  const regularIncrease = increases.length && increases[0] <= 100 && increases.every(delta => delta === increases[0])
   return {
     ...defaultSizing, method, stitch, ringStart: method === 'magic-ring' ? ring : stitchRepeats[stitch],
-    repeat: stitchRepeats[stitch], stages, autoRepeat: true, automatic: { kind: 'general' },
+    repeat: method === 'magic-ring' && regularIncrease ? increases[0] : stitchRepeats[stitch],
+    stages, autoRepeat: true, automatic: { kind: 'general' },
   }
 }
 

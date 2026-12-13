@@ -83,9 +83,24 @@ function commonMultiple(first: number, second: number) {
   return first / commonDivisor(first, second) * second
 }
 
+function radialIncrement(source: SizingRound[], start: number) {
+  const increases = source.slice(1).flatMap((row, index) => {
+    const prior = index === 0 ? start : source[index].count
+    return prior > 0 && row.count > prior ? [row.count - prior] : []
+  })
+  const first = increases[0]
+  return first && first <= 100 && increases.every(delta => delta === first) ? first : undefined
+}
+
 export function inferSizingRepeat(config: SizingConfig) {
   let repeat = 0
   const firstStage = config.stages.findIndex((stage) => stage?.rounds.length)
+  const first = config.stages[firstStage]
+  if (config.automatic?.kind === 'general' && config.method === 'magic-ring' && first && first.repeatOverride == null &&
+      !first.rounds.some(round => round.excludeFromAutoRepeat || round.exception.trim())) {
+    const increment = radialIncrement(first.rounds, config.ringStart)
+    if (increment) return increment
+  }
   config.stages.forEach((stage, stageIndex) => {
     if (!stage || stage.repeatOverride != null) return
     stage.rounds.forEach((round, index, rounds) => {
@@ -250,11 +265,12 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
       : linkedStart ?? Math.max(1, scaled(source[0].count, scale, source[0].response))
     const firstIncrease = source.findIndex(({ type }) => type === 'increase')
     const lastIncrease = source.reduce((last, row, position) => row.type === 'increase' ? position : last, -1)
-    const continuousIncrease = config.automatic?.kind !== 'general' ||
-      (firstIncrease <= 1 && source.slice(firstIncrease, lastIncrease + 1).every(({ type }) => type === 'increase'))
-    const crown = circle && firstIncrease >= 0 && continuousIncrease &&
+    const general = config.automatic?.kind === 'general'
+    const regularIncrease = !general || radialIncrement(source, start) === stageRepeat
+    const crown = circle && firstIncrease >= 0 && regularIncrease &&
       source.every(({ type, response, exception, ends, repeat, fixedRoundCount }, position) =>
         type !== 'decrease' && !exception && !ends && response !== 'gentle' &&
+        (!general || position === 0 || response !== 'fixed') &&
         (type !== 'increase' || (!repeat || repeat === stageRepeat) && response !== 'fixed' && (!fixedRoundCount || position === 0)))
 
     let previous = start
@@ -287,18 +303,37 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
       const reach = Math.max(...source.map(({ count }) => count))
       const increment = stitchesPerCell ? commonMultiple(stageRepeat, stitchesPerCell) : stageRepeat
       const desired = scaled(reach, scale, 'full')
-      const straight = source.flatMap(({ type }, i) => i > 0 && type === 'straight' ? [i] : [])
-      const increases = Math.min(399 - straight.length, Math.max(0, Math.round((desired - start) / increment)))
-      const final = start + increases * increment
-      rounded ||= final !== desired
-      if (final !== desired) adjustedCount = final
       const growth = source.flatMap(({ type }, i) => (i === 0 || type === 'increase') ? [i] : [])
-      rounds = Array.from({ length: increases + 1 }, (_, i) => {
+      const pauses = general ? source.flatMap(({ type }, i) => i > 0 && i < lastIncrease && type === 'straight' ? [i] : []) : []
+      const tail = source.slice(lastIncrease + 1)
+      const tailSelection = general && tail.length > 0 ? resizeStageRows(tail, scale, tail.length % stage.setSize === 0 ? stage.setSize : 1) : null
+      const straight = general
+        ? tailSelection?.indexes.map(i => i + lastIncrease + 1) ?? []
+        : source.flatMap(({ type }, i) => i > 0 && type === 'straight' ? [i] : [])
+      const increases = Math.min(Math.max(0, 399 - straight.length - pauses.length), Math.max(0, Math.round((desired - start) / increment)))
+      const final = start + increases * increment
+      rounded ||= final !== desired || tailSelection?.rounded === true
+      if (final !== desired) adjustedCount = final
+      const pausesByIncrease = new Map<number, number[]>()
+      for (const sourceIndex of pauses) {
+        const remaining = growth.filter(position => position > sourceIndex).length
+        const nextIncrease = Math.min(increases, Math.max(1, increases - remaining + 1))
+        pausesByIncrease.set(nextIncrease, [...(pausesByIncrease.get(nextIncrease) ?? []), sourceIndex])
+      }
+      rounds = []
+      for (let i = 0; i <= increases; i++) {
+        const holds = pausesByIncrease.get(i) ?? []
+        if (i !== 0) {
+          for (const sourceIndex of holds) rounds.push(makeRow(sourceIndex, previous, rounds.length, routine(previous, previous, stitchNames[config.stitch], false)))
+        }
         const count = start + i * increment
         const sourceIndex = growth[Math.min(i, growth.length - 1)]
-        return makeRow(sourceIndex, count, i, i ? routine(previous, count, stitchNames[config.stitch], false)
-          : '매직링에 ' + stitchNames[config.stitch] + ' ' + start + '코', i >= growth.length)
-      })
+        rounds.push(makeRow(sourceIndex, count, rounds.length, i ? routine(previous, count, stitchNames[config.stitch], false)
+          : '매직링에 ' + stitchNames[config.stitch] + ' ' + start + '코', i >= growth.length))
+        if (i === 0) {
+          for (const hold of holds) rounds.push(makeRow(hold, previous, rounds.length, routine(previous, previous, stitchNames[config.stitch], false)))
+        }
+      }
       for (const sourceIndex of straight) {
         rounds.push(makeRow(sourceIndex, previous, rounds.length, routine(previous, previous, stitchNames[config.stitch], false)))
       }
@@ -332,7 +367,9 @@ export function resizePattern(config: SizingConfig, originals: PatternRound[][],
     }
     previousEnd = rounds.at(-1)?.count ?? previousEnd
     previousRound = firstRound + rounds.length - 1
-    width = Math.max(width, ...(chain ? [rounds[0].count / 2] : rounds.map(({ count }) => count)))
+    if (!general || config.method !== 'magic-ring' || first) {
+      width = Math.max(width, ...(chain ? [rounds[0].count / 2] : rounds.map(({ count }) => count)))
+    }
     height += rounds.length
     return rounds
   })

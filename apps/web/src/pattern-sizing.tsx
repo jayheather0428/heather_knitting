@@ -4,6 +4,7 @@ import { resizePattern, stitchNames } from './pattern-resize'
 import type { ResizedRound, Stitch } from './pattern-resize'
 import type { Pattern } from './patterns-api'
 import { readAutomaticRules, resizeAutomatic } from './automatic-sizing'
+import { resizedStageText } from './sizing-titles'
 
 const CYC_GUIDE = 'https://craftyarncouncil.com/standards/yarn-weight-system'
 const STITCH_COMPARISON = 'https://crochetcharter.com/tools/crochet-gauge-calculator'
@@ -170,7 +171,8 @@ export function PatternSizing({ pattern, renderSteps, initialScale = 1 }: {
         </p>}
       </section>
       {yarnInfo}
-      {renderSteps(kind && scale === 1 ? null : calculated.steps, scale, automatic?.display)}
+      {renderSteps(kind && scale === 1 ? null : calculated.steps, scale,
+        automatic?.display ?? resizedStageText(pattern, config, calculated.steps, scale))}
     </>
   )
 }

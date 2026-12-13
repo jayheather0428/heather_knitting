@@ -78,7 +78,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const [initialDraft] = useState(() => {
     if (!pattern || pattern.sizingConfig || query.get('sizing') !== 'draft') return
     const source = originalStepDetails(pattern)
-    return { source, config: makeSizingDraft(source) }
+    return { source, config: makeSizingDraft(source, pattern.stepTitles) }
   })
   const [sizing, setSizing] = useState(initialDraft?.config ?? (legacyMode ? defaultSizing : pattern?.sizingConfig ?? defaultSizing))
   const [automaticKind, setAutomaticKind] = useState(legacyMode?.kind)
@@ -147,7 +147,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   })
 
   function startSizingDraft() {
-    const next = makeSizingDraft(sourceSteps)
+    const next = makeSizingDraft(sourceSteps, draftSource.stepTitles)
     setAutomaticKind(undefined)
     setShowSizingPreview(false)
     setError('')
@@ -449,6 +449,10 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                   ? '계산 단계의 코 수를 확인하고 예외 단은 한 번만 유지하도록 설정하세요.'
                   : '자동으로 읽을 수 있는 코 수가 없어요. 아래에서 계산할 단계를 선택하고 총 코 수를 입력해 주세요.'}
               </p>}
+              {generalDraft && sizing.method === 'magic-ring' && firstCalculation >= 0 &&
+                <p className="mt-2 text-sm font-semibold">
+                  매직링 {sizing.ringStart}코 · 반복 배수 {detectedRepeat ?? sizing.repeat}코 · 기준 {Math.max(...(calculationStages[firstCalculation]?.rounds.map(round => round.count) ?? [0]))}코
+                </p>}
               {automaticKind && automaticRules && <>
                 <ul className="mt-3 grid gap-1 text-sm text-muted">
                   <li>매직링 {automaticRules.ringStart}코 · 첫 단 시작 코 고정</li>
