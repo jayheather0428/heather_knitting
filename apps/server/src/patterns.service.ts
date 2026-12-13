@@ -66,20 +66,27 @@ export class PatternsService {
     }
   }
 
-  async image(id: string, position: number) {
-    const { rows: [image] } = await database().query<{ blob_path: string }>(
-      'SELECT blob_path FROM public.knitting_pattern_images WHERE pattern_id = $1 AND position = $2',
+  async image(id: string, position: number, width?: number) {
+    const { rows: [image] } = await database().query<{ blob_path: string; revision: string }>(
+      `SELECT i.blob_path, p.xmin::text AS revision
+      FROM public.knitting_pattern_images i JOIN public.knitting_patterns p ON p.id = i.pattern_id
+      WHERE i.pattern_id = $1 AND i.position = $2`,
       [id, position],
     )
     if (!image) throw new NotFoundException('이미지를 찾을 수 없습니다.')
-    return this.storage.open(image.blob_path)
+    return { ...await this.storage.open(image.blob_path, width), revision: image.revision }
   }
 
   async save(draft: Draft, images: Images, edit?: Edit) {
     const db = database()
     const paths: string[] = []
     try {
-      for (const image of images) paths.push(await this.storage.save(image))
+      for (let index = 0; index < images.length; index += 2) {
+        const batch = await Promise.allSettled(images.slice(index, index + 2).map((image) => this.storage.save(image)))
+        paths.push(...batch.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []))
+        const failure = batch.find((result) => result.status === 'rejected')
+        if (failure) throw failure.reason
+      }
       const result = await this.transaction(db, async (client) => {
         const pattern = edit ? await this.update(client, draft, edit) : {
           id: (await client.query<{ id: string }>(

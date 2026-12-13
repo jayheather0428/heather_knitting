@@ -1,0 +1,43 @@
+name: Optimize existing images
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vercel-production
+  cancel-in-progress: false
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_SERVER_PROJECT_ID }}
+      IMAGE_BACKUP_DIR: ${{ runner.temp }}/heather-image-backup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace @heather-knitting/server
+      - run: npm install --global vercel@68.6.0
+      - name: Pull production environment
+        run: vercel env pull "$RUNNER_TEMP/heather-production.env" --environment=production --yes --token "$VERCEL_TOKEN" >/dev/null
+      - name: Back up originals and prepare replacements
+        run: node --env-file="$RUNNER_TEMP/heather-production.env" apps/server/scripts/optimize-existing-images.mjs prepare
+      - name: Retain originals and rollback manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: original-images-and-rollback-manifest
+          path: ${{ runner.temp }}/heather-image-backup
+          retention-days: 90
+          if-no-files-found: error
+      - name: Upload and verify replacements, then atomically switch references
+        run: node --env-file="$RUNNER_TEMP/heather-production.env" apps/server/scripts/optimize-existing-images.mjs apply
+

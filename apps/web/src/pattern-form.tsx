@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { Pattern, PatternRound } from './patterns-api'
-import { imageUrl, patternPath } from './patterns-api'
+import { imagePreview, patternPath } from './patterns-api'
+import { optimizeUploadPhoto } from './pattern-image-upload'
 import { SizingSettings, SizingStageEditor } from './pattern-sizing-form'
 import { defaultRound, defaultSizing, defaultStage, inferSizingRepeat } from './pattern-resize'
 import type { SizingStage } from './pattern-resize'
@@ -75,6 +76,8 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const [materials, setMaterials] = useState<MaterialRow[]>(() =>
     pattern?.materials.map(({ name, details }, index) => ({ key: stepCount + index, name, details: details ?? '' })) ?? [])
   const [photos, setPhotos] = useState<Photo[]>([])
+  const [optimizingImages, setOptimizingImages] = useState(false)
+  const optimizing = useRef(false)
   const [retainedImages, setRetainedImages] = useState(() => pattern?.images ?? [])
   const back = pattern ? '/patterns' + patternPath(pattern.id) : '/'
   const [uploadError, setUploadError] = useState('')
@@ -109,7 +112,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   async function importPdf(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
-    if (!file || importing.current || sending.current) return
+    if (!file || importing.current || optimizing.current || sending.current) return
     importing.current = true
     setPdfError('')
     setPdfResult(undefined)
@@ -143,7 +146,8 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
       let bytes = photos.reduce((sum, photo) => sum + photo.file.size, 0)
       const pictures: Photo[] = []
       let skipped = 0
-      for (const picture of draft.pictures) {
+      for (const image of draft.pictures) {
+        const picture = await optimizeUploadPhoto(image)
         if (photos.some(({ file }) => file.name === picture.name && file.size === picture.size)) continue
         if (retainedImages.length + photos.length + pictures.length >= MAX_IMAGES || bytes + picture.size > MAX_BYTES) {
           skipped++
@@ -167,20 +171,38 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
     }
   }
 
-  function addPhotos(event: ChangeEvent<HTMLInputElement>) {
+  async function addPhotos(event: ChangeEvent<HTMLInputElement>) {
     const chosen = Array.from(event.currentTarget.files ?? [])
     event.currentTarget.value = ''
+    if (!chosen.length || optimizing.current || importing.current || sending.current) return
     if (chosen.some((file) => !IMAGE_TYPES.includes(file.type))) {
       setUploadError('JPG, PNG, WebP 이미지 파일을 선택해 주세요.')
       return
     }
-    const bytes = photos.reduce((sum, { file }) => sum + file.size, 0)
-    if (retainedImages.length + photos.length + chosen.length > MAX_IMAGES || bytes + chosen.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) {
+    if (retainedImages.length + photos.length + chosen.length > MAX_IMAGES) {
       setUploadError('첨부할 이미지는 최대 8장, 전체 4 MB까지 가능합니다.')
       return
     }
     setUploadError('')
-    setPhotos([...photos, ...chosen.map((file) => ({ key: sequence.current++, file }))])
+    optimizing.current = true
+    setOptimizingImages(true)
+    try {
+      let bytes = photos.reduce((sum, { file }) => sum + file.size, 0)
+      const additions: Photo[] = []
+      for (const image of chosen) {
+        const file = await optimizeUploadPhoto(image)
+        bytes += file.size
+        additions.push({ key: sequence.current++, file })
+      }
+      if (bytes > MAX_BYTES) {
+        setUploadError('최적화한 새 이미지의 합계가 4 MB를 넘어요. 이미지 크기나 장수를 줄여 주세요.')
+        return
+      }
+      setPhotos([...photos, ...additions])
+    } finally {
+      optimizing.current = false
+      setOptimizingImages(false)
+    }
   }
 
   function updateStep(key: number, field: 'title' | 'description', value: string) {
@@ -206,7 +228,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (sending.current || importing.current) return
+    if (sending.current || importing.current || optimizing.current) return
     if (sizing.method !== 'free' && firstCalculation === -1) {
       setError('사이즈를 조절하려면 계산 단계를 한 개 이상 지정해 주세요.')
       return
@@ -300,8 +322,8 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
         </section>
       )}
       {pending && <p className="sr-only" role="status">도안을 저장하는 중입니다.</p>}
-      <form onSubmit={save} aria-busy={pending || Boolean(pdfProgress)}>
-        <fieldset disabled={pending || Boolean(pdfProgress)} className="grid min-w-0 gap-4 sm:gap-5">
+      <form onSubmit={save} aria-busy={pending || Boolean(pdfProgress) || optimizingImages}>
+        <fieldset disabled={pending || Boolean(pdfProgress) || optimizingImages} className="grid min-w-0 gap-4 sm:gap-5">
           <section className="form-section">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-baseline gap-2">
@@ -467,14 +489,16 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
                 이미지 선택
               </label>
               <p id={formId + '-hint'} className="mt-2.5 text-xs leading-relaxed text-muted">
-                JPG, PNG, WebP · 최대 8장, {pattern ? '새 이미지 합계' : '전체'} 4 MB
+                JPG, PNG, WebP · 최대 8장, 최적화 후 {pattern ? '새 이미지 합계' : '전체'} 4 MB
               </p>
             </div>
+            {optimizingImages && <p className="mt-3 text-sm text-muted" role="status">이미지를 최적화하고 있어요.</p>}
             {uploadError && <p className="mt-3 text-sm text-error" role="alert">{uploadError}</p>}
             {(retainedImages.length > 0 || photos.length > 0) && <ul className="mt-3 grid gap-2">
               {pattern && retainedImages.map((position, index) => (
                 <li key={'existing-' + position} className="flex items-center gap-3 rounded-xl bg-field p-2 text-sm">
-                  <PatternImage className="size-11 shrink-0 rounded-lg" src={imageUrl(pattern.id, position, pattern.revision)} alt="" />
+                  <PatternImage className="size-11 shrink-0 rounded-lg"
+                    {...imagePreview(pattern.id, position, pattern.revision, [160], '44px')} alt="" />
                   <span className="flex-1">기존 이미지 {index + 1}</span>
                   <button type="button" className="text-button" aria-label={'기존 이미지 ' + (index + 1) + ' 제거'}
                     onClick={() => { setUploadError(''); setRetainedImages(retainedImages.filter((image) => image !== position)) }}>제거</button>
@@ -490,7 +514,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
           {error && <p className="px-2 py-2 text-sm text-error sm:px-0" role="alert">{error}</p>}
           <div className="flex justify-end gap-2.5">
             <Link to={back} className="button button--quiet">취소</Link>
-            <button className="button button--primary flex-1 sm:flex-none sm:px-8" disabled={pending || Boolean(pdfProgress)}>
+            <button className="button button--primary flex-1 sm:flex-none sm:px-8" disabled={pending || Boolean(pdfProgress) || optimizingImages}>
               {pending && <PendingIndicator />}
               {pending ? '저장 중…' : pattern ? '수정 저장' : '도안 저장'}
             </button>

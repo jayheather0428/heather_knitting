@@ -46,6 +46,15 @@ export function imageUrl(id: string, position: number, revision: string) {
   return '/api/patterns' + patternPath(id) + '/images/' + position + '?v=' + encodeURIComponent(revision)
 }
 
+export function imagePreview(id: string, position: number, revision: string, widths: number[], sizes: string) {
+  const original = imageUrl(id, position, revision)
+  return {
+    src: original + '&w=' + widths[0],
+    srcSet: widths.map(width => original + '&w=' + width + ' ' + width + 'w').join(', '),
+    sizes,
+  }
+}
+
 export function formatDate(value: string) {
   return new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long' }).format(new Date(value))
 }

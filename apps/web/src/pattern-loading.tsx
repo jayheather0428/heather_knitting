@@ -109,8 +109,10 @@ export function PatternEditSkeleton() {
   )
 }
 
-export function PatternImage({ src, alt, className, contain = false, priority = false }: {
+export function PatternImage({ src, srcSet, sizes, alt, className, contain = false, priority = false }: {
   src: string
+  srcSet?: string
+  sizes?: string
   alt: string
   className: string
   contain?: boolean
@@ -135,7 +137,8 @@ export function PatternImage({ src, alt, className, contain = false, priority = 
           이미지를 불러올 수 없습니다.
         </div>
       ) : src ? (
-        <img key={src} src={src} alt={alt} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined}
+        <img key={src} src={src} srcSet={srcSet} sizes={sizes} alt={alt} decoding="async"
+          loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined}
           className={'absolute inset-0 size-full ' + (contain ? 'object-contain' : 'object-cover') + (loaded ? '' : ' opacity-0')}
           onLoad={() => setResult({ src, loaded: true })} onError={() => setResult({ src, loaded: false })} />
       ) : null}

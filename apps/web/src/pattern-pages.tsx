@@ -6,7 +6,7 @@ import type { ResizedRound } from './pattern-resize'
 import { formatRoundCount } from './pattern-resize'
 import { patternColorHex } from './pattern-colors'
 import { usePatternProgress } from './pattern-progress'
-import { formatDate, imageUrl, patternPath } from './patterns-api'
+import { formatDate, imagePreview, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
 import { useAdminSession } from './admin-session'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
@@ -108,7 +108,9 @@ export function PatternList() {
                 <li key={pattern.id}>
                   <Link className="group flex h-full flex-col overflow-hidden rounded-[1.4rem] border border-line bg-paper motion-safe:transition-shadow hover:border-accent/35 hover:shadow-[0_10px_28px_#333b6510]" to={'/patterns/' + pattern.id} state={detailNavState}>
                     {pattern.coverPosition !== null ? (
-                      <PatternImage className="aspect-3/2 w-full" src={imageUrl(pattern.id, pattern.coverPosition, pattern.revision)} alt="" />
+                      <PatternImage className="aspect-3/2 w-full"
+                        {...imagePreview(pattern.id, pattern.coverPosition, pattern.revision, [320, 640, 960],
+                          '(min-width: 960px) 350px, (min-width: 620px) calc(50vw - 2.5rem), calc(100vw - 2rem)')} alt="" />
                     ) : (
                       <div className="card-cover-empty" aria-hidden="true"><span className="empty-icon" /></div>
                     )}
@@ -345,8 +347,12 @@ export function PatternDetail() {
               <ul className={pattern.images.length > 1 ? 'mt-4 grid gap-3 sm:grid-cols-2' : 'mt-4 grid gap-3'}>
                 {pattern.images.map((position, index) => (
                   <li key={position} className="min-w-0">
-                    <a className="group relative block overflow-hidden rounded-2xl bg-field" href={imageUrl(pattern.id, position, pattern.revision)} target="_blank" rel="noreferrer" aria-label={'도안 이미지 ' + (index + 1) + ' 원본 열기'}>
-                      <PatternImage className="aspect-4/3 w-full" src={imageUrl(pattern.id, position, pattern.revision)} alt={pattern.title + ' 도안 이미지 ' + (index + 1)} contain />
+                    <a className="group relative block overflow-hidden rounded-2xl bg-field" href={imageUrl(pattern.id, position, pattern.revision)} target="_blank" rel="noreferrer" aria-label={'도안 이미지 ' + (index + 1) + ' 크게 열기'}>
+                      <PatternImage className="aspect-4/3 w-full"
+                        {...imagePreview(pattern.id, position, pattern.revision, [640, 960, 1280], pattern.images.length > 1
+                          ? '(min-width: 1152px) 510px, (min-width: 640px) calc(50vw - 3.5rem), calc(100vw - 4rem)'
+                          : '(min-width: 1152px) 1030px, calc(100vw - 4rem)')}
+                        alt={pattern.title + ' 도안 이미지 ' + (index + 1)} contain />
                       <span aria-hidden="true" className="absolute right-3 bottom-3 rounded-lg bg-paper/95 px-2 py-1 font-semibold text-accent shadow-sm group-hover:bg-accent group-hover:text-white">↗</span>
                     </a>
                   </li>

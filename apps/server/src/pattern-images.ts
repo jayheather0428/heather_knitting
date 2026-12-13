@@ -5,6 +5,8 @@ import { createReadStream } from 'node:fs'
 import { mkdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, extname, resolve } from 'node:path'
 import { Readable } from 'node:stream'
+import { optimizeStoredImage, resizeDisplayImage } from './image-optimization.js'
+import type { PatternImageFile } from './image-optimization.js'
 
 const IMAGE_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -18,7 +20,8 @@ export class PatternImages {
     return Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN)
   }
 
-  async save(image: { buffer: Buffer; extension: string; contentType: string }) {
+  async save(input: PatternImageFile) {
+    const image = await optimizeStoredImage(input)
     const path = 'knitting-patterns/' + randomUUID() + '.' + image.extension
     if (this.useBlob) {
       const blob = await put(path, image.buffer, { access: 'private', contentType: image.contentType })
@@ -40,7 +43,14 @@ export class PatternImages {
     await Promise.all(paths.map((path) => unlink(this.localFile(path))))
   }
 
-  async open(path: string) {
+  async open(path: string, width?: number) {
+    const { stream, type } = await this.openOriginal(path)
+    if (width == null) return { stream, type }
+    const image = await resizeDisplayImage(Buffer.concat(await stream.toArray()), type, width)
+    return { stream: Readable.from([image.buffer]), type: image.type }
+  }
+
+  private async openOriginal(path: string) {
     if (this.useBlob) {
       const result = await get(path, { access: 'private' })
       if (!result || result.statusCode !== 200) throw new NotFoundException('이미지를 찾을 수 없습니다.')
