@@ -78,4 +78,3 @@ async function apply() {
   console.log(`Switched ${manifest.entries.filter(e=>e.new_path).length} image references; originals retained`)
 }
 try { await db.connect(); if (process.argv[2] === 'prepare') await prepare(); else if (process.argv[2] === 'apply') await apply(); else throw new Error('Expected prepare or apply') } finally { await db.end() }
-
