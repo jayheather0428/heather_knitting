@@ -8,6 +8,7 @@ import { patternColorHex } from './pattern-colors'
 import { usePatternProgress } from './pattern-progress'
 import { formatDate, imagePreview, imageUrl, patternPath } from './patterns-api'
 import { PatternSizing } from './pattern-sizing'
+import { readAutomaticRules } from './automatic-sizing'
 import { useAdminSession } from './admin-session'
 import { useDeletePattern, usePattern, usePatternList } from './pattern-queries'
 import { PatternDetailSkeleton, PatternImage, PatternListSkeleton, PendingIndicator, QueryError } from './pattern-loading'
@@ -179,7 +180,7 @@ function RoundColor({ name }: { name: string }) {
   )
 }
 
-function PatternSteps({ pattern, calculated, scale }: {
+export function PatternSteps({ pattern, calculated, scale }: {
   pattern: Pattern
   calculated: (ResizedRound[] | null)[] | null
   scale: number
@@ -264,10 +265,15 @@ function PatternSteps({ pattern, calculated, scale }: {
                               onChange={(event) => toggle([round.id], event.target.checked)} />
                             <span className="font-bold">{round.label}</span>
                             {round.color && <RoundColor name={round.color} />}
-                            {round.result && <span className="text-xs font-bold text-accent-dark">
-                              {scale !== 1 && round.result.original !== round.result.count
-                                && formatRoundCount(round.result.original, round.result.stitchesPerCell) + ' → '}
-                              {formatRoundCount(round.result.count, round.result.stitchesPerCell)}
+                            {round.result && <span className="inline-flex flex-wrap items-center gap-1.5 text-xs font-bold text-accent-dark">
+                              {scale !== 1 && round.result.original !== round.result.count ? <>
+                                <span className="rounded-md bg-field px-1.5 py-0.5 text-muted">
+                                  원본 {formatRoundCount(round.result.original, round.result.stitchesPerCell)}
+                                </span>
+                                <span className="rounded-md bg-accent-soft px-1.5 py-0.5">
+                                  적용 {formatRoundCount(round.result.count, round.result.stitchesPerCell)}
+                                </span>
+                              </> : formatRoundCount(round.result.count, round.result.stitchesPerCell)}
                             </span>}
                             {current === round.id && <span className="text-xs font-bold text-accent-dark" aria-current="step">현재 단</span>}
                           </span>
@@ -315,7 +321,11 @@ export function PatternDetail() {
               <time dateTime={pattern.createdAt}>{formatDate(pattern.createdAt)}</time>
             </div>
             {expiresAt && (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {!pattern.sizingConfig && readAutomaticRules(pattern) &&
+                  <Link to={'/patterns' + patternPath(pattern.id) + '/edit?sizing=draft'} className="button button--secondary">
+                    사이즈 조절 설정 만들기
+                  </Link>}
                 <Link to={'/patterns' + patternPath(pattern.id) + '/edit'} className="button button--secondary">수정</Link>
                 <button type="button" className="button button--danger" onClick={() => setDeleteSession(expiresAt)}>삭제</button>
               </div>
@@ -374,7 +384,8 @@ export function PatternDetail() {
               </div>
             )}
             <PatternSizing key={pattern.id + ':' + pattern.revision} pattern={pattern}
-              renderSteps={(calculated, scale) => <PatternSteps key={pattern.id + ':' + scale} pattern={pattern} calculated={calculated} scale={scale} />} />
+              renderSteps={(calculated, scale, display) =>
+                <PatternSteps key={pattern.id + ':' + scale} pattern={display ?? pattern} calculated={calculated} scale={scale} />} />
           </section>
         </article>
       )}

@@ -68,7 +68,16 @@ function parseSizingConfig(value: unknown, stepCount: number) {
   if (method === 'free') return null
   const stitch = sizingOption(config.stitch, ['single', 'half-double', 'double'], '뜨기 기법')
   const ringStart = sizingNumber(config.ringStart, '매직링 시작 코', 2, 10000, 0)
-  if (!Array.isArray(config.stages) || config.stages.length !== stepCount || !config.stages.some(Boolean)) {
+  const automaticFields = config.automatic == null ? undefined : record(config.automatic)
+  const automatic = automaticFields && {
+    kind: sizingOption(automaticFields.kind, ['drawstring-pouch', 'brim-bonnet'], '자동 사이즈 계산 방식'),
+    scaleTies: automaticFields.scaleTies,
+  }
+  if (automatic && (method !== 'magic-ring' || typeof automatic.scaleTies !== 'boolean')) {
+    throw new BadRequestException('자동 사이즈 조절 설정이 올바르지 않습니다.')
+  }
+  if (!Array.isArray(config.stages) || config.stages.length !== stepCount ||
+      (automatic ? config.stages.some(stage => stage !== null) : !config.stages.some(Boolean))) {
     throw new BadRequestException('사이즈 조절에 쓸 계산 단계를 한 개 이상 입력해 주세요.')
   }
   const responses = ['full', 'gentle', 'fixed'] as const
@@ -132,6 +141,7 @@ function parseSizingConfig(value: unknown, stepCount: number) {
   }
   return {
     method, stitch, ringStart, strands, stages,
+    automatic,
     autoRepeat: config.autoRepeat === true,
     repeat: sizingNumber(config.repeat, '기본 반복 배수', 1, 100, 0),
     rowGauge: config.rowGauge == null ? null : sizingNumber(config.rowGauge, '단 게이지', 1, 200, 2),

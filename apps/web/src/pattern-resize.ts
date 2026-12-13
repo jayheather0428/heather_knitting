@@ -27,6 +27,7 @@ export type SizingStage = {
   stitchesPerCell?: number
   rounds: SizingRound[]
 }
+export type AutomaticSizing = { kind: 'drawstring-pouch' | 'brim-bonnet'; scaleTies: boolean }
 export type SizingConfig = {
   method: SizingMethod
   stitch: Stitch
@@ -38,6 +39,7 @@ export type SizingConfig = {
   yarnHookMm: number | null
   recommendedHook: string
   stages: (SizingStage | null)[]
+  automatic?: AutomaticSizing
 }
 
 export const stitchRepeats = { single: 6, 'half-double': 8, double: 12 } as const

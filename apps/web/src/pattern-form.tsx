@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { Pattern, PatternRound } from './patterns-api'
 import { imagePreview, patternPath } from './patterns-api'
 import { optimizeUploadPhoto } from './pattern-image-upload'
+import { automaticConfig, readAutomaticRules } from './automatic-sizing'
+import { PatternSizing } from './pattern-sizing'
+import { PatternSteps } from './pattern-pages'
 import { SizingSettings, SizingStageEditor } from './pattern-sizing-form'
 import { defaultRound, defaultSizing, defaultStage, inferSizingRepeat } from './pattern-resize'
 import type { SizingStage } from './pattern-resize'
@@ -54,6 +57,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const [pattern] = useState(initialPattern)
   const saving = useSavePattern()
   const navigate = useNavigate()
+  const [query] = useSearchParams()
   const formId = useId()
   const stepCount = Math.max(1, pattern?.steps.length ?? 0)
   const sequence = useRef(stepCount + (pattern?.materials.length ?? 0))
@@ -61,7 +65,12 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   const [title, setTitle] = useState(pattern?.title ?? '')
   const [hookSizeMm, setHookSizeMm] = useState(String(pattern?.hookSizeMm ?? ''))
   const [yarnWeight, setYarnWeight] = useState(String(pattern?.baseYarnWeightG ?? ''))
-  const [sizing, setSizing] = useState(pattern?.sizingConfig ?? defaultSizing)
+  const [sizing, setSizing] = useState(pattern?.sizingConfig?.automatic ? defaultSizing : pattern?.sizingConfig ?? defaultSizing)
+  const [automaticKind, setAutomaticKind] = useState(() =>
+    pattern?.sizingConfig?.automatic?.kind ??
+    (pattern && !pattern.sizingConfig && query.get('sizing') === 'draft' ? readAutomaticRules(pattern)?.kind : undefined))
+  const [scaleTies, setScaleTies] = useState(pattern?.sizingConfig?.automatic?.scaleTies ?? true)
+  const [showSizingPreview, setShowSizingPreview] = useState(false)
   const [gauge, setGauge] = useState(String(pattern?.gaugeStitchesPer10cm ?? ''))
   const [stitchGlossary, setStitchGlossary] = useState(pattern?.stitchGlossary ?? '')
   const [steps, setSteps] = useState<Step[]>(() => pattern?.steps.length
@@ -99,6 +108,16 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   })
   const sizingConfig = { ...sizing, stages: calculationStages }
   const detectedRepeat = sizing.autoRepeat ? inferSizingRepeat(sizingConfig) : null
+  const sourceSteps = steps.map(step => step.rounds.length ? step : splitPatternRounds(step.description))
+  const draftSource = { stepDetails: sourceSteps, stepTitles: steps.map(step => step.title.trim()) }
+  const automaticRules = (automaticKind || sizing.method === 'free') ? readAutomaticRules(draftSource, automaticKind) : null
+  const automaticSettings = automaticKind && automaticRules ? automaticConfig(automaticRules, steps.length, scaleTies) : null
+  const previewPattern: Pattern | undefined = automaticSettings ? {
+    ...draftSource, id: 'automatic-sizing-draft:' + (pattern?.id ?? formId), revision: 'draft', title, createdAt: '',
+    baseStitchCount: null, hookSizeMm: Number(hookSizeMm), baseYarnWeightG: yarnWeight === '' ? null : Number(yarnWeight),
+    gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge), stitchGlossary, sizingConfig: automaticSettings,
+    steps: sourceSteps.map(step => step.description), images: [], materials: [],
+  } : undefined
   let previousRound: number | undefined
   const stepStartNumbers = firstCalculation < 0 ? [] : steps.map((step) => {
     const rounds = step.rounds.length || step.sizing ? step.rounds : splitPatternRounds(step.description).rounds
@@ -229,6 +248,10 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (sending.current || importing.current || optimizing.current) return
+    if (automaticKind && !automaticSettings) {
+      setError('원문에서 자동 사이즈 조절 규칙을 다시 확인하거나 자동 설정을 꺼 주세요.')
+      return
+    }
     if (sizing.method !== 'free' && firstCalculation === -1) {
       setError('사이즈를 조절하려면 계산 단계를 한 개 이상 지정해 주세요.')
       return
@@ -249,7 +272,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
         stitchGlossary: stitchGlossary.trim() || null,
         hookSizeMm: Number(hookSizeMm),
         baseYarnWeightG: yarnWeight === '' ? null : Number(yarnWeight),
-        sizingConfig: sizing.method === 'free' ? null : sizingConfig,
+        sizingConfig: automaticSettings ?? (sizing.method === 'free' ? null : sizingConfig),
         gaugeStitchesPer10cm: gauge === '' ? null : Number(gauge),
         steps: steps.map((step, stepIndex) => {
           const calculation = calculationStages[stepIndex]
@@ -263,7 +286,7 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               })),
             }
           }
-          const source = step.rounds.length ? step : splitPatternRounds(step.description)
+          const source = sourceSteps[stepIndex]
           return {
             title: step.title.trim(),
             description: source.description.trim(),
@@ -365,7 +388,51 @@ export function PatternForm({ initialPattern }: { initialPattern?: Pattern }) {
               onChange={(event) => setTitle(event.target.value)} />
           </section>
 
-          <SizingSettings config={sizing} change={setSizing} detectedRepeat={detectedRepeat} gauge={gauge} changeGauge={setGauge} />
+          {!automaticKind && <SizingSettings config={sizing} change={setSizing} detectedRepeat={detectedRepeat} gauge={gauge} changeGauge={setGauge} />}
+          {(automaticKind || automaticRules) && (
+            <section className="form-section">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2>원문으로 사이즈 조절</h2>
+                {automaticKind ? <button className="button button--quiet" type="button" onClick={() => {
+                  setAutomaticKind(undefined)
+                  setShowSizingPreview(false)
+                }}>자동 설정 끄기</button> : automaticRules &&
+                  <button className="button button--secondary" type="button" onClick={() => setAutomaticKind(automaticRules.kind)}>
+                    사이즈 조절 초안 만들기
+                  </button>}
+              </div>
+              {automaticKind && automaticRules && previewPattern && <>
+                <ul className="mt-3 grid gap-1 text-sm text-muted">
+                  <li>매직링 {automaticRules.ringStart}코 · 첫 단 시작 코 고정</li>
+                  {automaticRules.kind === 'drawstring-pouch' ? <>
+                    <li>바닥은 매 단 {automaticRules.repeat}코 늘림 · 몸통 배색 순서 유지</li>
+                    <li>끈 구멍과 입구 마무리는 한 번만 · 끈 끼우기 안내를 구멍 단과 연결</li>
+                  </> : <>
+                    <li>챙은 {automaticRules.cadence}단마다 가운데 {automaticRules.middle.repetitions}구간만 1코씩 늘림 · 양끝 유지</li>
+                    <li>목 뒤 {automaticRules.neck}코 유지 · 마무리는 한 번만 · 자수는 원문과 배치 안내 표시</li>
+                  </>}
+                </ul>
+                <label className="mt-3 flex items-center gap-2">
+                  <input className="size-4! w-4!" type="checkbox" checked={scaleTies} onChange={(event) => setScaleTies(event.target.checked)} />
+                  끈 길이를 둘레에 맞춰 조절
+                </label>
+                <label className="mt-3 block max-w-56">가로 실측 게이지 (10 cm당 코 수)
+                  <input type="number" inputMode="decimal" min={1} max={200} step={0.01} value={gauge}
+                    onChange={(event) => setGauge(event.target.value)} />
+                </label>
+                <button type="button" className="button button--secondary mt-3" aria-expanded={showSizingPreview}
+                  onClick={() => setShowSizingPreview(value => !value)}>
+                  {showSizingPreview ? '미리보기 닫기' : '1.5배 미리보기'}
+                </button>
+                {showSizingPreview && <PatternSizing pattern={previewPattern} initialScale={1.5}
+                  renderSteps={(calculated, scale, display) =>
+                    <PatternSteps key={scale} pattern={display ?? previewPattern} calculated={calculated} scale={scale} />} />}
+              </>}
+              {automaticKind && !automaticRules && <p className="mt-3 text-sm text-error" role="alert">
+                확인 필요 · 현재 원문에서 자동 계산 규칙을 읽을 수 없어요.
+              </p>}
+            </section>
+          )}
 
           <section className="form-section">
             <div className="flex items-baseline gap-2">
