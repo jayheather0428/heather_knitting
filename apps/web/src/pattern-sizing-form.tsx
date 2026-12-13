@@ -107,6 +107,11 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
   function changeRound(index: number, values: Partial<SizingRound>) {
     update({ rounds: stage.rounds.map((row, position) => position === index ? { ...row, ...values } : row) })
   }
+  const heightOption = compact && <label className="flex items-center gap-2">
+    <input className="size-4! w-4!" type="checkbox" checked={stage.measureHeight ?? false}
+      onChange={(event) => update({ measureHeight: event.target.checked })} />
+    세로 높이 계산에 포함
+  </label>
 
   if (compact && !showDetails) return (
     <div className="mt-4 grid gap-3 rounded-xl border border-line p-3">
@@ -115,6 +120,7 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
           onChange={(event) => update({ fixedRoundCount: event.target.checked })} />
         단 수 고정
       </label>
+      {heightOption}
       {first && method === 'chain' && <label className="block">시작 사슬 코 수
         <input required type="number" min={3} max={10000} value={stage.start || ''}
           onChange={(event) => update({ start: Number(event.target.value) })} />
@@ -180,6 +186,7 @@ export function SizingStageEditor({ stage, change, method, first, firstRoundNumb
         단 수 고정
       </label>
       {stage.fixedRoundCount && <p className="text-xs text-muted">배율을 바꿔도 이 단계의 단 수는 그대로예요.</p>}
+      {heightOption}
       <div className="grid gap-2 sm:grid-cols-2">
         <label>{first && method === 'chain' ? '시작 사슬 코 수' : fixedStart ? '매직링 시작 코 수' : '자동 생성 시작 코 수'}
           <input required type="number" value={stage.start || ''} min={first && method === 'chain' ? 3 : 1} max={10000}

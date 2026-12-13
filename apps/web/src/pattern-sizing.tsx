@@ -103,9 +103,12 @@ export function PatternSizing({ pattern, renderSteps, initialScale = 1 }: {
   const width = gauge == null ? null : calculated.width * 10 / gauge
   const originalWidth = gauge == null ? null : original.width * 10 / gauge
   const rowRatio = referenceRows[config.stitch] / referenceStitches[config.stitch]
-  const rowGauge = config.rowGauge ?? (rules && gauge != null ? gauge * rowRatio : null)
-  const height = rowGauge && calculated.height * 10 / rowGauge
-  const estimatedRows = Boolean(rules && config.rowGauge == null && rowGauge != null)
+  const selectedHeightRows = kind === 'general' ? calculated.steps.reduce((count, rows, index) =>
+    count + (config.stages[index]?.measureHeight ? rows?.length ?? 0 : 0), 0) : 0
+  const heightRows = selectedHeightRows || calculated.height
+  const rowGauge = config.rowGauge ?? ((rules || selectedHeightRows > 0) && gauge != null ? gauge * rowRatio : null)
+  const height = rowGauge && heightRows * 10 / rowGauge
+  const estimatedRows = config.rowGauge == null && rowGauge != null
   const heightTitle = rules && rules.kind === 'brim-bonnet' ? '예상 옆면 높이' : '예상 세로'
   return (
     <>
@@ -145,10 +148,13 @@ export function PatternSizing({ pattern, renderSteps, initialScale = 1 }: {
               <p className="mt-1 text-lg font-extrabold">약 {formatLength.format(height)} cm</p>
               <p className="mt-1 text-xs text-muted">
                 {estimatedRows
-                  ? (rules && rules.kind === 'brim-bonnet' ? '원형 옆면 ' : '몸통과 입구 ') + calculated.height + '단 · 자동 추정'
+                  ? (kind === 'general' ? '선택한 단계 ' : rules && rules.kind === 'brim-bonnet' ? '원형 옆면 ' : '몸통과 입구 ') + heightRows + '단 · 자동 추정'
                   : '단 게이지 기준 참고 범위(±10%) ' + formatLength.format(height * 0.9) + '–' + formatLength.format(height * 1.1) + ' cm'}
               </p>
-            </> : <p className="mt-1 text-xs text-muted">단 게이지가 등록되면 세로 길이를 표시해요.</p>}
+            </> : <p className="mt-1 text-xs text-muted">
+              {kind === 'general' && !selectedHeightRows ? '도안에서 높이를 만드는 단계를 지정하면 예상 높이를 표시해요.'
+                : '등록된 단 게이지나 참고 범위가 있으면 세로 길이를 표시해요.'}
+            </p>}
           </div>
         </div>
         {calculated.rounded && <p className="mt-2 text-xs font-bold text-accent-dark" role="status">

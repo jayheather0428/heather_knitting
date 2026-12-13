@@ -104,12 +104,16 @@ function parseSizingConfig(value: unknown, stepCount: number) {
     if (stage.restartRoundNumber !== undefined && typeof stage.restartRoundNumber !== 'boolean') {
       throw new BadRequestException('단 번호 다시 시작 값을 확인해 주세요.')
     }
+    if (stage.measureHeight !== undefined && typeof stage.measureHeight !== 'boolean') {
+      throw new BadRequestException('세로 높이 계산 값이 올바르지 않습니다.')
+    }
     return {
       start,
       linked: stage.linked,
       offset: sizingNumber(stage.offset, '남기는 코 수', 0, 9999, 0),
       offsetResponse: sizingOption(stage.offsetResponse, responses, '남기는 코의 크기 반응'),
       restartRoundNumber: stage.restartRoundNumber === true,
+      measureHeight: stage.measureHeight === true,
       setSize,
       repeatOverride: stage.repeatOverride == null ? undefined
         : sizingNumber(stage.repeatOverride, '이 단계의 반복 배수', 1, 100, 0),

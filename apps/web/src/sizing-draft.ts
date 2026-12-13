@@ -68,6 +68,7 @@ export function makeSizingDraft(details: PatternStepDetail[]): SizingConfig {
   const method = ring >= 2 && /매직\s*링|\bMR\b/iu.test(startText) ? 'magic-ring'
     : first && chain >= 3 && chain * 2 === first.rounds[0].count ? 'chain' : 'flat'
   if (first && method === 'chain') first.start = chain
+  if (first && method === 'flat' && details.length === 1) first.measureHeight = true
 
   for (let index = firstIndex + 1; firstIndex !== -1 && index < stages.length; index++) {
     const stage = stages[index]

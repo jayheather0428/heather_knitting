@@ -23,6 +23,7 @@ export type SizingStage = {
   setSize: number
   repeatOverride?: number
   restartRoundNumber?: boolean
+  measureHeight?: boolean
   fixedRoundCount?: boolean
   preserveDescription?: boolean
   stitchesPerCell?: number
